@@ -1,0 +1,104 @@
+import { BarChart3, Home, Plus, Users } from 'lucide-react'
+import { motion } from 'motion/react'
+import { AURA_PALETTES, SPRINGS, type AuraTone } from '../../design-system/tokens'
+import { cn } from '../../lib/cn'
+import { haptics } from '../../lib/haptics'
+
+export type ShellRoute = 'home' | 'balance' | 'crew'
+
+interface SplitFloatingDockProps {
+  activeRoute: ShellRoute
+  onSelectRoute: (route: ShellRoute) => void
+  orbOpen: boolean
+  onToggleOrb: () => void
+  aura: AuraTone
+}
+
+const ROUTES: { id: ShellRoute; label: string; icon: typeof Home }[] = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'balance', label: 'Balance', icon: BarChart3 },
+  { id: 'crew', label: 'Crew', icon: Users },
+]
+
+export function SplitFloatingDock({
+  activeRoute,
+  onSelectRoute,
+  orbOpen,
+  onToggleOrb,
+  aura,
+}: SplitFloatingDockProps) {
+  const palette = AURA_PALETTES[aura]
+  const activeIndex = Math.max(
+    0,
+    ROUTES.findIndex((r) => r.id === activeRoute)
+  )
+
+  return (
+    <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-4 bg-linear-to-t from-[#F5F4FA] via-[#F5F4FA]/85 to-transparent">
+      <div className="pointer-events-auto flex items-center gap-2">
+        {/* Left Obsidian Capsule — pure GPU translateX indicator */}
+        <nav
+          aria-label="Main Navigation"
+          className="obsidian-dock relative grid h-[66px] flex-1 grid-cols-3 items-center rounded-full p-2"
+        >
+          <div className="pointer-events-none absolute inset-2">
+            <motion.div
+              animate={{ x: `${activeIndex * 100}%` }}
+              transition={SPRINGS.liquid}
+              className="h-full w-1/3 rounded-full bg-white shadow-sm will-change-transform"
+            />
+          </div>
+
+          {ROUTES.map((item) => {
+            const Icon = item.icon
+            const isActive = activeRoute === item.id
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (!isActive) {
+                    haptics.tick()
+                    onSelectRoute(item.id)
+                  }
+                }}
+                className={cn(
+                  'relative z-10 flex h-full items-center justify-center gap-2 rounded-full px-3 transition-colors duration-150',
+                  isActive ? 'text-[#111116]' : 'text-white/60 active:text-white'
+                )}
+              >
+                <Icon className="h-[18px] w-[18px] shrink-0 stroke-[2.3]" />
+                <span className="text-[13px] font-extrabold tracking-tight">{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Right Detached Kinetic Action Orb */}
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.9 }}
+          transition={SPRINGS.snappy}
+          onClick={() => {
+            haptics.pop()
+            onToggleOrb()
+          }}
+          aria-label="Quick Action"
+          style={{ backgroundColor: orbOpen ? '#14141B' : palette.accentHex }}
+          className="relative flex h-[66px] w-[66px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_14px_28px_-6px_rgba(17,17,22,0.3)] transition-colors duration-200 will-change-transform"
+        >
+          <span className="pointer-events-none absolute inset-0 rounded-full border border-white/30" />
+
+          <motion.span
+            animate={{ rotate: orbOpen ? 135 : 0 }}
+            transition={SPRINGS.snappy}
+            className="will-change-transform"
+          >
+            <Plus className="h-7 w-7 stroke-[2.7] text-white" />
+          </motion.span>
+        </motion.button>
+      </div>
+    </div>
+  )
+}

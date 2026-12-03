@@ -1,7 +1,7 @@
 import { Check, Clock3, MessageSquareWarning, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { FLATMATES, displayPerson, formatDuration } from '../../data/initialChores'
+import { FLATMATES, displayPerson } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
@@ -24,7 +24,7 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
     item.eligibleApprovers.includes(viewerId)
   )
   // Viewer's own logs waiting on peer approval
-  const myPendingLogs = items.filter((item) => item.record.doneBy === viewerId)
+  const myPendingLogs = items.filter((item) => item.requestedBy === viewerId)
 
   return (
     <div className="space-y-4">
@@ -67,7 +67,7 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
             </div>
 
             {actionableForMe.map((item) => {
-              const mate = FLATMATES[item.record.doneBy]
+              const mate = FLATMATES[item.requestedBy]
               const isRejecting = rejectingKey === item.key
 
               return (
@@ -95,8 +95,8 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
                         mate.accentText
                       )}
                     >
-                      {displayPerson(item.record.doneBy, viewerId)} •{' '}
-                      {formatDuration(item.record.minutes)}
+                      {displayPerson(item.requestedBy, viewerId)} •{' '}
+                      {item.detail}
                     </span>
                   </div>
 
@@ -113,7 +113,7 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
                         className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#22C55E] py-3 text-xs font-extrabold text-white shadow-xs"
                       >
                         <Check className="h-4 w-4 stroke-[2.8]" />
-                        <span>Approve &amp; Lock</span>
+                        <span>{item.kind === 'postpone' ? 'Allow Postpone' : 'Approve &amp; Lock'}</span>
                       </motion.button>
 
                       <motion.button
@@ -228,7 +228,7 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-white truncate">
-                      {item.taskTitle} ({formatDuration(item.record.minutes)})
+                      {item.taskTitle} ({item.detail})
                     </div>
                     <div className="mt-0.5 text-[11px] text-white/50">
                       {item.zoneLabel} • Waiting on {approverNames}

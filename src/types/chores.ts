@@ -48,7 +48,27 @@ export interface DailyKitchenState {
   closetHasItems: boolean
 }
 
-export type FixedZone = 'hall' | 'bathroom'
+export type FixedZone = 'hall' | 'bathroom' | 'garbage'
+
+/**
+ * How the next assignee is picked once a fixed chore is logged:
+ * - 'after_contributor': whoever comes after the person who actually did it
+ * - 'fixed': strict order — whoever comes after the *assigned* person, no matter who covered
+ */
+export type RotationMode = 'after_contributor' | 'fixed'
+
+export interface PostponeRequest {
+  id: string
+  requestedBy: FlatmateId
+  /** Scheduled date at the time of the request */
+  fromDate: string
+  /** Requested new date (YYYY-MM-DD) */
+  toDate: string
+  requestedAt: string
+  status: 'pending' | 'rejected'
+  rejectedBy?: FlatmateId
+  rejectionReason?: string
+}
 
 export interface FixedChore {
   id: string
@@ -63,14 +83,37 @@ export interface FixedChore {
   scheduledDate: string
   /** Map of YYYY-MM-DD -> array of EffortRecord (supports shared completion) */
   completedByDate: Record<string, EffortRecord[]>
+  /** Defaults to 'after_contributor' */
+  rotation?: RotationMode
+  /** When set, the due date can be pushed by up to N days (needs peer approval) */
+  maxPostponeDays?: number
+  /** Original due date of the current cycle, set once a postponement is approved */
+  postponedFrom?: string
+  postponeRequest?: PostponeRequest
+}
+
+export interface AdhocTask {
+  id: string
+  dateKey: string
+  title: string
+  /** null = anyone can pick it up */
+  plannedFor: FlatmateId | null
+  createdBy: FlatmateId
+  createdAt: string
+  records: EffortRecord[]
 }
 
 export interface PendingApprovalItem {
   key: string
+  kind: 'effort' | 'postpone'
   dateKey: string
   zoneLabel: string
   taskTitle: string
-  record: EffortRecord
+  /** Who logged the effort / asked for the postponement */
+  requestedBy: FlatmateId
+  requestedAt: string
+  /** Short right-side detail, e.g. "30m" or "→ Fri, 5 Dec" */
+  detail: string
   /** Exact flatmates allowed to approve/reject this specific entry */
   eligibleApprovers: FlatmateId[]
   onApprove: (approverId: FlatmateId) => void

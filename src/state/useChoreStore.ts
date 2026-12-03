@@ -5,15 +5,19 @@ import {
   SESSION_TASK_DEFS,
   addDays,
   createInitialFixedChores,
+  formatDuration,
+  formatShortDate,
   getEligibleApprovers,
   toDateKey,
 } from '../data/initialChores'
 import type {
+  AdhocTask,
   CookSession,
   DailyCleanupKind,
   DailyKitchenState,
   EffortRecord,
   FixedChore,
+  FixedZone,
   FlatmateId,
   MealKind,
   PendingApprovalItem,
@@ -22,16 +26,48 @@ import type {
 
 const STORAGE_KEY = 'flatsync_chore_store_v4'
 
+const ZONE_LABELS: Record<FixedZone, string> = {
+  hall: 'Hall Chore',
+  bathroom: 'Bathroom Chore',
+  garbage: 'Dustbin',
+}
+
+interface FixedUndoSnapshot {
+  scheduledDate: string
+  assignedTo: FlatmateId
+  postponedFrom?: string
+}
+
 interface StoredChoreData {
   kitchenByDate: Record<string, DailyKitchenState>
   fixedChores: FixedChore[]
-  fixedUndoSnapshots: Record<string, { scheduledDate: string; assignedTo: FlatmateId }>
+  fixedUndoSnapshots: Record<string, FixedUndoSnapshot>
+  adhocTasks: AdhocTask[]
 }
 
 const EMPTY_DAY_KITCHEN: DailyKitchenState = {
   sessions: [],
   dailyCleanup: {},
   closetHasItems: false,
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function applyDecision(
+  r: EffortRecord,
+  status: 'approved' | 'rejected',
+  actorId: FlatmateId,
+  rejectionReason?: string
+): EffortRecord {
+  return {
+    ...r,
+    status,
+    approvedBy: status === 'approved' ? actorId : undefined,
+    rejectedBy: status === 'rejected' ? actorId : undefined,
+    rejectionReason: status === 'rejected' ? rejectionReason : undefined,
+  }
 }
 
 /**
@@ -67,12 +103,21 @@ function mergeContributors(
 }
 
 function loadInitialData(today: Date): StoredChoreData {
+  const defaults = createInitialFixedChores(today)
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const parsed = JSON.parse(raw) as StoredChoreData
+      const parsed = JSON.parse(raw) as Partial<StoredChoreData>
       if (parsed && Array.isArray(parsed.fixedChores) && parsed.kitchenByDate) {
-        return parsed
+        // Merge in any default chores added after this data was first saved
+        const knownIds = new Set(parsed.fixedChores.map((c) => c.id))
+        const missing = defaults.filter((c) => !knownIds.has(c.id))
+        return {
+          kitchenByDate: parsed.kitchenByDate,
+          fixedChores: [...parsed.fixedChores, ...missing],
+          fixedUndoSnapshots: parsed.fixedUndoSnapshots ?? {},
+          adhocTasks: Array.isArray(parsed.adhocTasks) ? parsed.adhocTasks : [],
+        }
       }
     }
   } catch {
@@ -81,8 +126,9 @@ function loadInitialData(today: Date): StoredChoreData {
 
   return {
     kitchenByDate: {},
-    fixedChores: createInitialFixedChores(today),
+    fixedChores: defaults,
     fixedUndoSnapshots: {},
+    adhocTasks: [],
   }
 }
 
@@ -163,12 +209,12 @@ export function useChoreStore() {
       const nextSessions = curr.sessions.map((s) =>
         s.id === sessionId
           ? {
-              ...s,
-              tasks: {
-                ...s.tasks,
-                [taskId]: mergeContributors(s.tasks[taskId], contributors, minutesEach),
-              },
-            }
+            ...s,
+            tasks: {
+              ...s.tasks,
+              [taskId]: mergeContributors(s.tasks[taskId], contributors, minutesEach),
+            },
+          }
           : s
       )
 
@@ -213,11 +259,11 @@ export function useChoreStore() {
                   [taskId]: list.map((r) =>
                     r.id === recordId
                       ? {
-                          ...r,
-                          minutes,
-                          status: 'pending',
-                          rejectionReason: undefined,
-                        }
+                        ...r,
+                        minutes,
+                        status: 'pending',
+                        rejectionReason: undefined,
+                      }
                       : r
                   ),
                 },
@@ -402,20 +448,38 @@ export function useChoreStore() {
           nextSnapshots[snapshotKey] = {
             scheduledDate: chore.scheduledDate,
             assignedTo: chore.assignedTo,
+            postponedFrom: chore.postponedFrom,
           }
         }
 
         const pool = chore.eligiblePool
-        const lastPerson = contributors[contributors.length - 1]
-        const doneIndex = pool.indexOf(lastPerson)
+        // 'fixed' rotation follows the assigned order; otherwise the person after whoever did it
+        const anchor =
+          chore.rotation === 'fixed'
+            ? chore.assignedTo
+            : contributors[contributors.length - 1]
+        const anchorIndex = pool.indexOf(anchor)
         const nextAssignee =
-          doneIndex >= 0 ? pool[(doneIndex + 1) % pool.length] : pool[0]
+        anchorIndex >= 0 ? pool[(anchorIndex + 1) % pool.length] : pool[0]
         const nextDue = toDateKey(addDays(selectedDate, chore.cadenceDays))
+
+        if (alreadyHadRecords) {
+          return {
+            ...chore,
+            completedByDate: {
+              ...chore.completedByDate,
+              [dateKey]: mergeContributors(existing, contributors, minutesEach),
+            },
+          }
+        }
 
         return {
           ...chore,
-          assignedTo: alreadyHadRecords ? chore.assignedTo : nextAssignee,
-          scheduledDate: alreadyHadRecords ? chore.scheduledDate : nextDue,
+          assignedTo: nextAssignee,
+          scheduledDate: nextDue,
+          // Cycle is done: any postponement state belongs to the old cycle
+          postponedFrom: undefined,
+          postponeRequest: undefined,
           completedByDate: {
             ...chore.completedByDate,
             [dateKey]: mergeContributors(existing, contributors, minutesEach),
@@ -481,6 +545,7 @@ export function useChoreStore() {
             ...chore,
             scheduledDate: snap ? snap.scheduledDate : chore.scheduledDate,
             assignedTo: snap ? snap.assignedTo : chore.assignedTo,
+            postponedFrom: snap ? snap.postponedFrom : chore.postponedFrom,
             completedByDate: nextCompleted,
           }
         }
@@ -525,12 +590,12 @@ export function useChoreStore() {
                   [taskId]: list.map((r) =>
                     r.id === recordId
                       ? {
-                          ...r,
-                          status,
-                          approvedBy: status === 'approved' ? actorId : undefined,
-                          rejectedBy: status === 'rejected' ? actorId : undefined,
-                          rejectionReason: status === 'rejected' ? rejectionReason : undefined,
-                        }
+                        ...r,
+                        status,
+                        approvedBy: status === 'approved' ? actorId : undefined,
+                        rejectedBy: status === 'rejected' ? actorId : undefined,
+                        rejectionReason: status === 'rejected' ? rejectionReason : undefined,
+                      }
                       : r
                   ),
                 },
@@ -565,12 +630,12 @@ export function useChoreStore() {
               [taskId]: list.map((r) =>
                 r.id === recordId
                   ? {
-                      ...r,
-                      status,
-                      approvedBy: status === 'approved' ? actorId : undefined,
-                      rejectedBy: status === 'rejected' ? actorId : undefined,
-                      rejectionReason: status === 'rejected' ? rejectionReason : undefined,
-                    }
+                    ...r,
+                    status,
+                    approvedBy: status === 'approved' ? actorId : undefined,
+                    rejectedBy: status === 'rejected' ? actorId : undefined,
+                    rejectionReason: status === 'rejected' ? rejectionReason : undefined,
+                  }
                   : r
               ),
             },
@@ -600,12 +665,12 @@ export function useChoreStore() {
             [dateKey]: list.map((r) =>
               r.id === recordId
                 ? {
-                    ...r,
-                    status,
-                    approvedBy: status === 'approved' ? actorId : undefined,
-                    rejectedBy: status === 'rejected' ? actorId : undefined,
-                    rejectionReason: status === 'rejected' ? rejectionReason : undefined,
-                  }
+                  ...r,
+                  status,
+                  approvedBy: status === 'approved' ? actorId : undefined,
+                  rejectedBy: status === 'rejected' ? actorId : undefined,
+                  rejectionReason: status === 'rejected' ? rejectionReason : undefined,
+                }
                 : r
             ),
           },
@@ -614,9 +679,140 @@ export function useChoreStore() {
     }))
   }
 
-  // All pending approvals across Kitchen, Hall, and Bathroom with exact eligibleApprovers
+  // ---------- Postponements (fixed chores with maxPostponeDays) ----------
+
+  const updateChore = (choreId: string, fn: (chore: FixedChore) => FixedChore) => {
+    setData((prev) => ({
+      ...prev,
+      fixedChores: prev.fixedChores.map((c) => (c.id === choreId ? fn(c) : c)),
+    }))
+  }
+
+  const requestPostpone = (choreId: string, requestedBy: FlatmateId, toDate: string) => {
+    updateChore(choreId, (chore) => ({
+      ...chore,
+      postponeRequest: {
+        id: makeId('pp'),
+        requestedBy,
+        fromDate: chore.scheduledDate,
+        toDate,
+        requestedAt: new Date().toISOString(),
+        status: 'pending',
+      },
+    }))
+  }
+
+  /** Withdraw a pending request or dismiss a rejected one */
+  const clearPostponeRequest = (choreId: string) => {
+    updateChore(choreId, (chore) => ({ ...chore, postponeRequest: undefined }))
+  }
+
+  const decidePostpone = (
+    choreId: string,
+    requestId: string,
+    status: 'approved' | 'rejected',
+    actorId: FlatmateId,
+    rejectionReason?: string
+  ) => {
+    updateChore(choreId, (chore) => {
+      const req = chore.postponeRequest
+      if (!req || req.id !== requestId || req.status !== 'pending') return chore
+      if (status === 'approved') {
+        return {
+          ...chore,
+          scheduledDate: req.toDate,
+          postponedFrom: chore.postponedFrom ?? req.fromDate,
+          postponeRequest: undefined,
+        }
+      }
+      return {
+        ...chore,
+        postponeRequest: { ...req, status: 'rejected', rejectedBy: actorId, rejectionReason },
+      }
+    })
+  }
+
+  // ---------- Adhoc tasks ----------
+
+  const updateAdhoc = (taskId: string, fn: (task: AdhocTask) => AdhocTask) => {
+    setData((prev) => ({
+      ...prev,
+      adhocTasks: prev.adhocTasks.map((t) => (t.id === taskId ? fn(t) : t)),
+    }))
+  }
+
+  const addAdhocTask = (
+    dateKey: string,
+    title: string,
+    plannedFor: FlatmateId | null,
+    createdBy: FlatmateId
+  ) => {
+    const task: AdhocTask = {
+      id: makeId('adhoc'),
+      dateKey,
+      title: title.trim(),
+      plannedFor,
+      createdBy,
+      createdAt: new Date().toISOString(),
+      records: [],
+    }
+    setData((prev) => ({ ...prev, adhocTasks: [...prev.adhocTasks, task] }))
+  }
+
+  const removeAdhocTask = (taskId: string) => {
+    setData((prev) => ({
+      ...prev,
+      adhocTasks: prev.adhocTasks.filter((t) => t.id !== taskId),
+    }))
+  }
+
+  const addAdhocLogs = (taskId: string, contributors: FlatmateId[], minutesEach: number) => {
+    updateAdhoc(taskId, (t) => ({
+      ...t,
+      records: mergeContributors(t.records, contributors, minutesEach),
+    }))
+  }
+
+  const updateAdhocRecord = (taskId: string, recordId: string, minutes: number) => {
+    updateAdhoc(taskId, (t) => ({
+      ...t,
+      records: t.records.map((r) =>
+        r.id === recordId ? { ...r, minutes, status: 'pending', rejectionReason: undefined } : r
+      ),
+    }))
+  }
+
+  const removeAdhocRecord = (taskId: string, recordId: string) => {
+    updateAdhoc(taskId, (t) => ({
+      ...t,
+      records: t.records.filter((r) => r.id !== recordId),
+    }))
+  }
+
+  const decideAdhocRecord = (
+    taskId: string,
+    recordId: string,
+    status: 'approved' | 'rejected',
+    actorId: FlatmateId,
+    rejectionReason?: string
+  ) => {
+    updateAdhoc(taskId, (t) => ({
+      ...t,
+      records: t.records.map((r) =>
+        r.id === recordId ? applyDecision(r, status, actorId, rejectionReason) : r
+      ),
+    }))
+  }
+
+  // All pending approvals across Kitchen, Hall, Bathroom, Dustbins & Adhoc with exact eligibleApprovers
   const pendingApprovals: PendingApprovalItem[] = useMemo(() => {
     const items: PendingApprovalItem[] = []
+    const effortFields = (rec: EffortRecord) => ({
+      kind: 'effort' as const,
+      requestedBy: rec.doneBy,
+      requestedAt: rec.loggedAt,
+      detail: formatDuration(rec.minutes),
+    })
 
     for (const [dateKey, dayState] of Object.entries(data.kitchenByDate)) {
       const dayEatersSet = new Set<FlatmateId>()
@@ -637,7 +833,7 @@ export function useChoreStore() {
                 dateKey,
                 zoneLabel: `Kitchen • ${mealLabel}`,
                 taskTitle: def.title,
-                record: rec,
+                ...effortFields(rec),
                 eligibleApprovers: getEligibleApprovers({
                   doneBy: rec.doneBy,
                   scope: 'cook_session',
@@ -677,7 +873,7 @@ export function useChoreStore() {
               dateKey,
               zoneLabel: 'Kitchen • Daily',
               taskTitle: def.title,
-              record: rec,
+              ...effortFields(rec),
               eligibleApprovers: getEligibleApprovers({
                 doneBy: rec.doneBy,
                 scope: 'daily_kitchen',
@@ -707,9 +903,9 @@ export function useChoreStore() {
             items.push({
               key: `fixed:${chore.id}:${dateKey}:${rec.id}`,
               dateKey,
-              zoneLabel: chore.zone === 'hall' ? 'Hall Chore' : 'Bathroom Chore',
+              zoneLabel: ZONE_LABELS[chore.zone],
               taskTitle: chore.title,
-              record: rec,
+              ...effortFields(rec),
               eligibleApprovers: getEligibleApprovers({
                 doneBy: rec.doneBy,
                 scope: chore.zone,
@@ -722,14 +918,51 @@ export function useChoreStore() {
           }
         }
       }
+
+      const req = chore.postponeRequest
+      if (req && req.status === 'pending') {
+        items.push({
+          key: `postpone:${chore.id}:${req.id}`,
+          kind: 'postpone',
+          dateKey: req.fromDate,
+          zoneLabel: `${ZONE_LABELS[chore.zone]} • Postpone`,
+          taskTitle: chore.title,
+          requestedBy: req.requestedBy,
+          requestedAt: req.requestedAt,
+          detail: `→ ${formatShortDate(req.toDate)}`,
+          eligibleApprovers: chore.eligiblePool.filter((id) => id !== req.requestedBy),
+          onApprove: (actorId) => decidePostpone(chore.id, req.id, 'approved', actorId),
+          onReject: (actorId, reason) =>
+            decidePostpone(chore.id, req.id, 'rejected', actorId, reason),
+        })
+      }
     }
 
-    return items.sort((a, b) => b.record.loggedAt.localeCompare(a.record.loggedAt))
+    for (const task of data.adhocTasks) {
+      for (const rec of task.records) {
+        if (rec.status === 'pending') {
+          items.push({
+            key: `adhoc:${task.id}:${rec.id}`,
+            dateKey: task.dateKey,
+            zoneLabel: 'Adhoc Task',
+            taskTitle: task.title,
+            ...effortFields(rec),
+            eligibleApprovers: getEligibleApprovers({ doneBy: rec.doneBy, scope: 'adhoc' }),
+            onApprove: (actorId) => decideAdhocRecord(task.id, rec.id, 'approved', actorId),
+            onReject: (actorId, reason) =>
+              decideAdhocRecord(task.id, rec.id, 'rejected', actorId, reason),
+          })
+        }
+      }
+    }
+
+    return items.sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
   }, [data])
 
   return {
     today,
     fixedChores: data.fixedChores,
+    adhocTasks: data.adhocTasks,
     pendingApprovals,
     getKitchenDay,
     addCookSession,
@@ -744,5 +977,12 @@ export function useChoreStore() {
     addFixedChoreLogs,
     updateFixedChoreRecord,
     removeFixedChoreRecord,
+    requestPostpone,
+    clearPostponeRequest,
+    addAdhocTask,
+    removeAdhocTask,
+    addAdhocLogs,
+    updateAdhocRecord,
+    removeAdhocRecord,
   }
 }

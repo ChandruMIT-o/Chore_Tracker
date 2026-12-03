@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { toDateKey } from '../../data/initialChores'
 import type { useChoreStore } from '../../state/useChoreStore'
-import type { FlatmateId } from '../../types/chores'
+import type { FixedZone, FlatmateId } from '../../types/chores'
+import { AdhocSection } from './AdhocSection'
 import { DateStripHeader } from './DateStripHeader'
 import { FixedChoreSection } from './FixedChoreSection'
 import { KitchenSection } from './KitchenSection'
@@ -20,16 +21,30 @@ export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
 
   const hallChores = store.fixedChores.filter((c) => c.zone === 'hall')
   const bathroomChores = store.fixedChores.filter((c) => c.zone === 'bathroom')
+  const garbageChores = store.fixedChores.filter((c) => c.zone === 'garbage')
   const dayKitchen = store.getKitchenDay(selectedDateKey)
+
+  /** Auto-open a zone only when something is due / logged on that date */
+  const zoneActiveOn = (zone: FixedZone, key: string) =>
+    store.fixedChores.some(
+      (c) =>
+        c.zone === zone &&
+        (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
+    )
+  const adhocActiveOn = (key: string) => store.adhocTasks.some((t) => t.dateKey === key)
 
   const [openSections, setOpenSections] = useState<{
     kitchen: boolean
     hall: boolean
     bathroom: boolean
+    garbage: boolean
+    adhoc: boolean
   }>(() => ({
     kitchen: true,
-    hall: hallChores.some((c) => c.scheduledDate === selectedDateKey),
-    bathroom: bathroomChores.some((c) => c.scheduledDate === selectedDateKey),
+    hall: zoneActiveOn('hall', selectedDateKey),
+    bathroom: zoneActiveOn('bathroom', selectedDateKey),
+    garbage: zoneActiveOn('garbage', selectedDateKey),
+    adhoc: adhocActiveOn(selectedDateKey),
   }))
 
   const handleSelectDate = (nextDate: Date) => {
@@ -37,16 +52,10 @@ export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
     const key = toDateKey(nextDate)
     setOpenSections((prev) => ({
       kitchen: prev.kitchen,
-      hall: store.fixedChores.some(
-        (c) =>
-          c.zone === 'hall' &&
-          (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
-      ),
-      bathroom: store.fixedChores.some(
-        (c) =>
-          c.zone === 'bathroom' &&
-          (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
-      ),
+      hall: zoneActiveOn('hall', key),
+      bathroom: zoneActiveOn('bathroom', key),
+      garbage: zoneActiveOn('garbage', key),
+      adhoc: adhocActiveOn(key),
     }))
   }
 
@@ -142,6 +151,47 @@ export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
         onRemoveChoreRecord={(choreId, recId) =>
           store.removeFixedChoreRecord(selectedDateKey, choreId, recId)
         }
+      />
+
+      {/* Dustbins (Fixed rotation between all 3, every 4 days, postponable) */}
+      <FixedChoreSection
+        zone="garbage"
+        viewerId={viewerId}
+        open={openSections.garbage}
+        onToggleOpen={() =>
+          setOpenSections((prev) => ({ ...prev, garbage: !prev.garbage }))
+        }
+        chores={garbageChores}
+        selectedDateKey={selectedDateKey}
+        onAddChoreLogs={(choreId, people, mins) =>
+          store.addFixedChoreLogs(selectedDate, choreId, people, mins)
+        }
+        onUpdateChoreRecord={(choreId, recId, mins) =>
+          store.updateFixedChoreRecord(selectedDateKey, choreId, recId, mins)
+        }
+        onRemoveChoreRecord={(choreId, recId) =>
+          store.removeFixedChoreRecord(selectedDateKey, choreId, recId)
+        }
+        onRequestPostpone={(choreId, toDate) =>
+          store.requestPostpone(choreId, viewerId, toDate)
+        }
+        onClearPostpone={(choreId) => store.clearPostponeRequest(choreId)}
+      />
+
+      {/* Adhoc one-off tasks planner */}
+      <AdhocSection
+        viewerId={viewerId}
+        open={openSections.adhoc}
+        onToggleOpen={() => setOpenSections((prev) => ({ ...prev, adhoc: !prev.adhoc }))}
+        tasks={store.adhocTasks}
+        selectedDateKey={selectedDateKey}
+        onAddTask={(title, plannedFor) =>
+          store.addAdhocTask(selectedDateKey, title, plannedFor, viewerId)
+        }
+        onRemoveTask={store.removeAdhocTask}
+        onAddLogs={store.addAdhocLogs}
+        onUpdateRecord={store.updateAdhocRecord}
+        onRemoveRecord={store.removeAdhocRecord}
       />
     </div>
   )

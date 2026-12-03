@@ -1,59 +1,26 @@
-import { useEffect, useMemo, useState } from 'react'
-import { addDays, createInitialFixedChores, toDateKey } from '../../data/initialChores'
-import type {
-  EffortRecord,
-  FixedChore,
-  FlatmateId,
-  KitchenTaskKind,
-} from '../../types/chores'
+import { useState } from 'react'
+import { toDateKey } from '../../data/initialChores'
+import type { useChoreStore } from '../../state/useChoreStore'
+import type { FlatmateId } from '../../types/chores'
 import { DateStripHeader } from './DateStripHeader'
 import { FixedChoreSection } from './FixedChoreSection'
 import { KitchenSection } from './KitchenSection'
 
-const STORAGE_KEY = 'flatsync_home_state_v2'
-
-interface StoredHomeState {
-  kitchenByDate: Record<string, Partial<Record<KitchenTaskKind, EffortRecord>>>
-  closetFullByDate: Record<string, boolean>
-  fixedChores: FixedChore[]
-  fixedUndoSnapshots: Record<string, { scheduledDate: string; assignedTo: FlatmateId }>
-}
-
-function loadInitialState(today: Date): StoredHomeState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as StoredHomeState
-      if (parsed && Array.isArray(parsed.fixedChores)) {
-        return parsed
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-
-  return {
-    kitchenByDate: {},
-    closetFullByDate: {},
-    fixedChores: createInitialFixedChores(today),
-    fixedUndoSnapshots: {},
-  }
-}
+type ChoreStore = ReturnType<typeof useChoreStore>
 
 interface HomeViewProps {
   viewerId: FlatmateId
   onChangeViewer: (id: FlatmateId) => void
+  store: ChoreStore
 }
 
-export function HomeView({ viewerId, onChangeViewer }: HomeViewProps) {
-  const today = useMemo(() => new Date(), [])
+export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date())
-  const [state, setState] = useState<StoredHomeState>(() => loadInitialState(new Date()))
-
-  // Collapsible section states (sections with work due today start open; 0-due sections start collapsed!)
   const selectedDateKey = toDateKey(selectedDate)
-  const hallChores = state.fixedChores.filter((c) => c.zone === 'hall')
-  const bathroomChores = state.fixedChores.filter((c) => c.zone === 'bathroom')
+
+  const hallChores = store.fixedChores.filter((c) => c.zone === 'hall')
+  const bathroomChores = store.fixedChores.filter((c) => c.zone === 'bathroom')
+  const dayKitchen = store.getKitchenDay(selectedDateKey)
 
   const [openSections, setOpenSections] = useState<{
     kitchen: boolean
@@ -65,187 +32,77 @@ export function HomeView({ viewerId, onChangeViewer }: HomeViewProps) {
     bathroom: bathroomChores.some((c) => c.scheduledDate === selectedDateKey),
   }))
 
-  // When user swipes/taps to another date, smartly expand sections that have scheduled work on that date
   const handleSelectDate = (nextDate: Date) => {
     setSelectedDate(nextDate)
     const key = toDateKey(nextDate)
     setOpenSections((prev) => ({
       kitchen: prev.kitchen,
-      hall: state.fixedChores.some(
-        (c) => c.zone === 'hall' && (c.scheduledDate === key || Boolean(c.completedByDate[key]))
-      ),
-      bathroom: state.fixedChores.some(
+      hall: store.fixedChores.some(
         (c) =>
-          c.zone === 'bathroom' && (c.scheduledDate === key || Boolean(c.completedByDate[key]))
+          c.zone === 'hall' &&
+          (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
+      ),
+      bathroom: store.fixedChores.some(
+        (c) =>
+          c.zone === 'bathroom' &&
+          (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
       ),
     }))
-  }
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-    } catch {
-      // ignore storage quota issues
-    }
-  }, [state])
-
-  const dayKitchen = state.kitchenByDate[selectedDateKey] ?? {}
-  const closetHasItems = Boolean(state.closetFullByDate[selectedDateKey])
-
-  const handleCompleteKitchen = (
-    taskId: KitchenTaskKind,
-    doneBy: FlatmateId,
-    minutes: number
-  ) => {
-    setState((prev) => {
-      const prevDay = prev.kitchenByDate[selectedDateKey] ?? {}
-      const nextCloset = { ...prev.closetFullByDate }
-
-      if (taskId === 'dishwashing') {
-        nextCloset[selectedDateKey] = true
-      } else if (taskId === 'drying_closet') {
-        nextCloset[selectedDateKey] = false
-      }
-
-      return {
-        ...prev,
-        closetFullByDate: nextCloset,
-        kitchenByDate: {
-          ...prev.kitchenByDate,
-          [selectedDateKey]: {
-            ...prevDay,
-            [taskId]: { doneBy, minutes },
-          },
-        },
-      }
-    })
-  }
-
-  const handleUndoKitchen = (taskId: KitchenTaskKind) => {
-    setState((prev) => {
-      const prevDay = { ...(prev.kitchenByDate[selectedDateKey] ?? {}) }
-      delete prevDay[taskId]
-
-      const nextCloset = { ...prev.closetFullByDate }
-      if (taskId === 'dishwashing' && !prevDay.drying_closet) {
-        nextCloset[selectedDateKey] = false
-      } else if (taskId === 'drying_closet' && prevDay.dishwashing) {
-        nextCloset[selectedDateKey] = true
-      }
-
-      return {
-        ...prev,
-        closetFullByDate: nextCloset,
-        kitchenByDate: {
-          ...prev.kitchenByDate,
-          [selectedDateKey]: prevDay,
-        },
-      }
-    })
-  }
-
-  const handleToggleClosetManual = () => {
-    setState((prev) => ({
-      ...prev,
-      closetFullByDate: {
-        ...prev.closetFullByDate,
-        [selectedDateKey]: !prev.closetFullByDate[selectedDateKey],
-      },
-    }))
-  }
-
-  const handleCompleteFixed = (choreId: string, doneBy: FlatmateId, minutes: number) => {
-    setState((prev) => {
-      const snapshotKey = `${choreId}:${selectedDateKey}`
-      const nextSnapshots = { ...prev.fixedUndoSnapshots }
-
-      const nextFixed = prev.fixedChores.map((chore) => {
-        if (chore.id !== choreId) return chore
-
-        nextSnapshots[snapshotKey] = {
-          scheduledDate: chore.scheduledDate,
-          assignedTo: chore.assignedTo,
-        }
-
-        const pool = chore.eligiblePool
-        const doneIndex = pool.indexOf(doneBy)
-        const nextAssignee =
-          doneIndex >= 0 ? pool[(doneIndex + 1) % pool.length] : pool[0]
-        const nextDue = toDateKey(addDays(selectedDate, chore.cadenceDays))
-
-        return {
-          ...chore,
-          assignedTo: nextAssignee,
-          scheduledDate: nextDue,
-          completedByDate: {
-            ...chore.completedByDate,
-            [selectedDateKey]: { doneBy, minutes },
-          },
-        }
-      })
-
-      return {
-        ...prev,
-        fixedChores: nextFixed,
-        fixedUndoSnapshots: nextSnapshots,
-      }
-    })
-  }
-
-  const handleUndoFixed = (choreId: string) => {
-    setState((prev) => {
-      const snapshotKey = `${choreId}:${selectedDateKey}`
-      const snap = prev.fixedUndoSnapshots[snapshotKey]
-      const nextSnapshots = { ...prev.fixedUndoSnapshots }
-      delete nextSnapshots[snapshotKey]
-
-      const nextFixed = prev.fixedChores.map((chore) => {
-        if (chore.id !== choreId) return chore
-        const nextCompleted = { ...chore.completedByDate }
-        delete nextCompleted[selectedDateKey]
-
-        return {
-          ...chore,
-          scheduledDate: snap ? snap.scheduledDate : chore.scheduledDate,
-          assignedTo: snap ? snap.assignedTo : chore.assignedTo,
-          completedByDate: nextCompleted,
-        }
-      })
-
-      return {
-        ...prev,
-        fixedChores: nextFixed,
-        fixedUndoSnapshots: nextSnapshots,
-      }
-    })
   }
 
   return (
     <div className="space-y-2">
-      {/* Top: Date Strip + Active User ("Me") Switcher + Right Month Calendar */}
+      {/* Top: Swipeable Month Date Strip + Active User ("Me") + Right Calendar */}
       <DateStripHeader
         selectedDate={selectedDate}
-        today={today}
+        today={store.today}
         onSelectDate={handleSelectDate}
         viewerId={viewerId}
         onChangeViewer={onChangeViewer}
       />
 
-      {/* Collapsible Kitchen Section */}
+      {/* Dynamic Kitchen Section */}
       <KitchenSection
         viewerId={viewerId}
         open={openSections.kitchen}
         onToggleOpen={() =>
           setOpenSections((prev) => ({ ...prev, kitchen: !prev.kitchen }))
         }
-        dayCompletions={dayKitchen}
-        closetHasItems={closetHasItems}
-        onToggleClosetManual={handleToggleClosetManual}
-        onCompleteTask={handleCompleteKitchen}
-        onUndoTask={handleUndoKitchen}
+        dayState={dayKitchen}
+        onAddSession={(meal, eaters) =>
+          store.addCookSession(selectedDateKey, meal, eaters)
+        }
+        onRemoveSession={(sessionId) =>
+          store.removeCookSession(selectedDateKey, sessionId)
+        }
+        onAddSessionTaskLogs={(sessionId, taskId, people, mins) =>
+          store.addSessionTaskLogs(selectedDateKey, sessionId, taskId, people, mins)
+        }
+        onUpdateSessionTaskRecord={(sessionId, taskId, recordId, mins) =>
+          store.updateSessionTaskRecord(
+            selectedDateKey,
+            sessionId,
+            taskId,
+            recordId,
+            mins
+          )
+        }
+        onRemoveSessionTaskRecord={(sessionId, taskId, recordId) =>
+          store.removeSessionTaskRecord(selectedDateKey, sessionId, taskId, recordId)
+        }
+        onAddDailyCleanupLogs={(taskId, people, mins) =>
+          store.addDailyCleanupLogs(selectedDateKey, taskId, people, mins)
+        }
+        onUpdateDailyCleanupRecord={(taskId, recordId, mins) =>
+          store.updateDailyCleanupRecord(selectedDateKey, taskId, recordId, mins)
+        }
+        onRemoveDailyCleanupRecord={(taskId, recordId) =>
+          store.removeDailyCleanupRecord(selectedDateKey, taskId, recordId)
+        }
+        onToggleClosetManual={() => store.toggleClosetManual(selectedDateKey)}
       />
 
-      {/* Collapsible Hall Chores Section */}
+      {/* Hall Chores (Shared between all 3) */}
       <FixedChoreSection
         zone="hall"
         viewerId={viewerId}
@@ -255,11 +112,18 @@ export function HomeView({ viewerId, onChangeViewer }: HomeViewProps) {
         }
         chores={hallChores}
         selectedDateKey={selectedDateKey}
-        onCompleteChore={handleCompleteFixed}
-        onUndoChore={handleUndoFixed}
+        onAddChoreLogs={(choreId, people, mins) =>
+          store.addFixedChoreLogs(selectedDate, choreId, people, mins)
+        }
+        onUpdateChoreRecord={(choreId, recId, mins) =>
+          store.updateFixedChoreRecord(selectedDateKey, choreId, recId, mins)
+        }
+        onRemoveChoreRecord={(choreId, recId) =>
+          store.removeFixedChoreRecord(selectedDateKey, choreId, recId)
+        }
       />
 
-      {/* Collapsible Bathroom Chores Section (Mandar & Chandru only) */}
+      {/* Bathroom Chores (Strictly between Mandar and Chandru) */}
       <FixedChoreSection
         zone="bathroom"
         viewerId={viewerId}
@@ -269,8 +133,15 @@ export function HomeView({ viewerId, onChangeViewer }: HomeViewProps) {
         }
         chores={bathroomChores}
         selectedDateKey={selectedDateKey}
-        onCompleteChore={handleCompleteFixed}
-        onUndoChore={handleUndoFixed}
+        onAddChoreLogs={(choreId, people, mins) =>
+          store.addFixedChoreLogs(selectedDate, choreId, people, mins)
+        }
+        onUpdateChoreRecord={(choreId, recId, mins) =>
+          store.updateFixedChoreRecord(selectedDateKey, choreId, recId, mins)
+        }
+        onRemoveChoreRecord={(choreId, recId) =>
+          store.removeFixedChoreRecord(selectedDateKey, choreId, recId)
+        }
       />
     </div>
   )

@@ -1,4 +1,4 @@
-import { BarChart3, Home, Plus, Users } from 'lucide-react'
+import { BarChart3, Home, ShieldCheck, Users } from 'lucide-react'
 import { motion } from 'motion/react'
 import { AURA_PALETTES, SPRINGS, type AuraTone } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
@@ -9,8 +9,9 @@ export type ShellRoute = 'home' | 'balance' | 'crew'
 interface SplitFloatingDockProps {
   activeRoute: ShellRoute
   onSelectRoute: (route: ShellRoute) => void
-  orbOpen: boolean
-  onToggleOrb: () => void
+  approveOpen: boolean
+  pendingCount: number
+  onToggleApprove: () => void
   aura: AuraTone
 }
 
@@ -23,8 +24,9 @@ const ROUTES: { id: ShellRoute; label: string; icon: typeof Home }[] = [
 export function SplitFloatingDock({
   activeRoute,
   onSelectRoute,
-  orbOpen,
-  onToggleOrb,
+  approveOpen,
+  pendingCount,
+  onToggleApprove,
   aura,
 }: SplitFloatingDockProps) {
   const palette = AURA_PALETTES[aura]
@@ -36,7 +38,7 @@ export function SplitFloatingDock({
   return (
     <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-4 bg-linear-to-t from-[#F5F4FA] via-[#F5F4FA]/85 to-transparent">
       <div className="pointer-events-auto flex items-center gap-2">
-        {/* Left Obsidian Capsule — pure GPU translateX indicator */}
+        {/* Left Obsidian Capsule */}
         <nav
           aria-label="Main Navigation"
           className="obsidian-dock relative grid h-[66px] flex-1 grid-cols-3 items-center rounded-full p-2"
@@ -75,28 +77,41 @@ export function SplitFloatingDock({
           })}
         </nav>
 
-        {/* Right Detached Kinetic Action Orb */}
+        {/* Right Detached Approve Queue Button (replaces + icon) */}
         <motion.button
           type="button"
-          whileTap={{ scale: 0.9 }}
+          whileTap={{ scale: 0.91 }}
           transition={SPRINGS.snappy}
           onClick={() => {
-            haptics.pop()
-            onToggleOrb()
+            haptics.tap()
+            onToggleApprove()
           }}
-          aria-label="Quick Action"
-          style={{ backgroundColor: orbOpen ? '#14141B' : palette.accentHex }}
-          className="relative flex h-[66px] w-[66px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_14px_28px_-6px_rgba(17,17,22,0.3)] transition-colors duration-200 will-change-transform"
+          aria-label="Open Approval Queue"
+          style={{
+            backgroundColor: approveOpen
+              ? '#14141B'
+              : pendingCount > 0
+                ? '#14141B'
+                : palette.accentHex,
+          }}
+          className="relative flex h-[66px] px-4 shrink-0 items-center justify-center gap-2 rounded-full text-white shadow-[0_14px_28px_-6px_rgba(17,17,22,0.3)] transition-colors duration-150 will-change-transform"
         >
-          <span className="pointer-events-none absolute inset-0 rounded-full border border-white/30" />
+          <span className="pointer-events-none absolute inset-0 rounded-full border border-white/25" />
 
-          <motion.span
-            animate={{ rotate: orbOpen ? 135 : 0 }}
-            transition={SPRINGS.snappy}
-            className="will-change-transform"
-          >
-            <Plus className="h-7 w-7 stroke-[2.7] text-white" />
-          </motion.span>
+          <ShieldCheck
+            className={cn(
+              'h-5 w-5 stroke-[2.4]',
+              pendingCount > 0 ? 'text-[#B8F34E]' : 'text-white'
+            )}
+          />
+          <span className="text-xs font-extrabold tracking-tight">Approve</span>
+
+          {/* Live Pending Approvals Count Badge */}
+          {pendingCount > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B8F34E] px-1.5 text-[11px] font-extrabold tabular-nums text-[#111116]">
+              {pendingCount}
+            </span>
+          )}
         </motion.button>
       </div>
     </div>

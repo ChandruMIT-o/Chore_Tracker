@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import { ApprovalDrawer } from './components/home/ApprovalDrawer'
 import { HomeView } from './components/home/HomeView'
 import { AppShell } from './components/shell/AppShell'
 import type { ShellRoute } from './components/shell/SplitFloatingDock'
 import { SurfaceCard } from './components/ui/SurfaceCard'
 import { FLATMATES } from './data/initialChores'
+import { useChoreStore } from './state/useChoreStore'
 import type { FlatmateId } from './types/chores'
 
 const ROUTE_INDEX: Record<ShellRoute, number> = {
@@ -15,9 +17,10 @@ const ROUTE_INDEX: Record<ShellRoute, number> = {
 const VIEWER_STORAGE_KEY = 'flatsync_viewer_id'
 
 export function App() {
+  const store = useChoreStore()
   const [route, setRoute] = useState<ShellRoute>('home')
   const [direction, setDirection] = useState(1)
-  const [orbOpen, setOrbOpen] = useState(false)
+  const [approveOpen, setApproveOpen] = useState(false)
   const [viewerId, setViewerId] = useState<FlatmateId>(() => {
     try {
       const saved = localStorage.getItem(VIEWER_STORAGE_KEY) as FlatmateId | null
@@ -43,30 +46,34 @@ export function App() {
     setRoute(next)
   }
 
+  // Badge on bottom Approve button reflects tasks THIS person can approve right now
+  const actionableCount = store.pendingApprovals.filter((item) =>
+    item.eligibleApprovers.includes(viewerId)
+  ).length
+
   return (
     <AppShell
       activeRoute={route}
       direction={direction}
       onChangeRoute={handleRouteChange}
       aura={FLATMATES[viewerId].auraTone}
-      orbOpen={orbOpen}
-      onToggleOrb={() => setOrbOpen((prev) => !prev)}
+      approveOpen={approveOpen}
+      pendingCount={actionableCount}
+      onToggleApprove={() => setApproveOpen((prev) => !prev)}
       drawerContent={
-        <div>
-          <span className="text-xs font-bold tracking-widest uppercase text-white/50">
-            Next Feature Slot
-          </span>
-          <h3 className="font-display mt-1 text-2xl font-extrabold tracking-tight">
-            Quick Batch Sheet
-          </h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-white/70">
-            Reserved for batch activity submission &amp; Chandru&apos;s approval queue once Home is locked.
-          </p>
-        </div>
+        <ApprovalDrawer
+          viewerId={viewerId}
+          items={store.pendingApprovals}
+          onClose={() => setApproveOpen(false)}
+        />
       }
     >
       {route === 'home' && (
-        <HomeView viewerId={viewerId} onChangeViewer={setViewerId} />
+        <HomeView
+          viewerId={viewerId}
+          onChangeViewer={setViewerId}
+          store={store}
+        />
       )}
 
       {route === 'balance' && (

@@ -11,18 +11,20 @@ interface InlineEffortLoggerProps {
   eligiblePool: FlatmateId[]
   viewerId: FlatmateId
   preferredPerson?: FlatmateId
+  /** Set false when editing a single existing contributor's record */
+  allowMultiple?: boolean
   contextHint?: string
-  onSubmit: (doneBy: FlatmateId, minutes: number) => void
+  onSubmit: (contributors: FlatmateId[], minutesEach: number) => void
 }
 
 export function InlineEffortLogger({
   eligiblePool,
   viewerId,
   preferredPerson,
+  allowMultiple = true,
   contextHint,
   onSubmit,
 }: InlineEffortLoggerProps) {
-  // Put "Me" (viewerId) first if eligible so logging your own work is effortless
   const orderedPool = useMemo(() => {
     if (!eligiblePool.includes(viewerId)) return eligiblePool
     return [viewerId, ...eligiblePool.filter((id) => id !== viewerId)]
@@ -34,66 +36,94 @@ export function InlineEffortLogger({
     return eligiblePool[0]
   }, [eligiblePool, preferredPerson, viewerId])
 
-  const [selectedPerson, setSelectedPerson] = useState<FlatmateId>(initialPerson)
+  const [selectedPeople, setSelectedPeople] = useState<FlatmateId[]>([initialPerson])
   const [customMinutes, setCustomMinutes] = useState<string>('')
+
+  const togglePerson = (id: FlatmateId) => {
+    haptics.tick()
+    if (!allowMultiple) {
+      setSelectedPeople([id])
+      return
+    }
+    setSelectedPeople((prev) => {
+      if (prev.includes(id)) {
+        return prev.length > 1 ? prev.filter((item) => item !== id) : prev
+      }
+      return [...prev, id]
+    })
+  }
 
   const handleCustomSubmit = () => {
     const parsed = parseInt(customMinutes, 10)
     if (!Number.isFinite(parsed) || parsed <= 0) return
     haptics.pop()
-    onSubmit(selectedPerson, Math.min(parsed, 360))
+    onSubmit(selectedPeople, Math.min(parsed, 360))
   }
 
   return (
-    <div className="space-y-3 px-4 pb-4 pt-1 text-white">
+    <div className="space-y-3 px-4 pb-4 pt-2 text-white">
       {contextHint && (
         <div className="text-[11px] font-bold text-white/55">{contextHint}</div>
       )}
 
-      {/* 1. Who did it? ("Me" highlighted & ordered first when eligible) */}
-      <div className="space-y-1.5">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-          Who did it
-        </span>
-        <div
-          className={cn(
-            'grid gap-1.5',
-            orderedPool.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
-          )}
-        >
-          {orderedPool.map((id) => {
-            const active = selectedPerson === id
-            const mate = FLATMATES[id]
-            const label = displayPerson(id, viewerId)
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  haptics.tick()
-                  setSelectedPerson(id)
-                }}
-                className={cn(
-                  'rounded-2xl py-2.5 px-3 text-xs font-extrabold transition-all',
-                  active
-                    ? cn(mate.accentBg, mate.accentText, 'shadow-sm ring-2 ring-white/80')
-                    : 'bg-white/10 text-white/70 active:bg-white/18'
-                )}
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      </div>
+      {/* 1. Who did it? (Supports selecting 1 OR multiple contributors for shared tasks!) */}
+      {orderedPool.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
+              {allowMultiple && orderedPool.length > 1
+                ? 'Who did it (select 1 or more)'
+                : 'Contributor'}
+            </span>
+            {selectedPeople.length > 1 && (
+              <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[10px] font-extrabold text-[#B8F34E]">
+                Shared by {selectedPeople.length}
+              </span>
+            )}
+          </div>
 
-      {/* 2. How long did it take? (1-tap Pre-dials + Custom numeric input) */}
+          <div
+            className={cn(
+              'grid gap-1.5',
+              orderedPool.length === 1
+                ? 'grid-cols-1'
+                : orderedPool.length === 2
+                  ? 'grid-cols-2'
+                  : 'grid-cols-3'
+            )}
+          >
+            {orderedPool.map((id) => {
+              const active = selectedPeople.includes(id)
+              const mate = FLATMATES[id]
+              const label = displayPerson(id, viewerId)
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => togglePerson(id)}
+                  className={cn(
+                    'rounded-2xl py-2.5 px-3 text-xs font-extrabold transition-all',
+                    active
+                      ? cn(mate.accentBg, mate.accentText, 'shadow-sm ring-2 ring-white/85')
+                      : 'bg-white/10 text-white/70 active:bg-white/18'
+                  )}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 2. Duration (Pre-dials + Custom numeric input) */}
       <div className="space-y-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-          How long it took (tap to save)
+          {selectedPeople.length > 1
+            ? 'Duration per person (tap to save)'
+            : 'How long it took (tap to save)'}
         </span>
 
-        {/* Pre-dials: 15m, 30m, 45m, 1h */}
         <div className="grid grid-cols-4 gap-1.5">
           {PRE_DIALS.map((dial) => (
             <motion.button
@@ -103,7 +133,7 @@ export function InlineEffortLogger({
               transition={SPRINGS.snappy}
               onClick={() => {
                 haptics.pop()
-                onSubmit(selectedPerson, dial.minutes)
+                onSubmit(selectedPeople, dial.minutes)
               }}
               className="rounded-2xl bg-white py-3 text-sm font-extrabold text-[#111116] shadow-xs active:bg-[#ECEBFF]"
             >
@@ -112,7 +142,6 @@ export function InlineEffortLogger({
           ))}
         </div>
 
-        {/* Custom Minutes Row */}
         <div className="flex items-center gap-2 pt-0.5">
           <div className="relative flex flex-1 items-center">
             <Clock className="pointer-events-none absolute left-3.5 h-4 w-4 text-white/45" />

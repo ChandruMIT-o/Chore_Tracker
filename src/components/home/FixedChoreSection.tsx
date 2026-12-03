@@ -1,13 +1,14 @@
-import { Bath, CalendarClock, Check, Sofa, Undo2 } from 'lucide-react'
+import { Bath, CalendarClock, Sofa } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { displayPerson, formatDuration } from '../../data/initialChores'
+import { displayPerson } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { FixedChore, FixedZone, FlatmateId } from '../../types/chores'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
+import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
 const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 const MONTHS_SHORT = [
@@ -38,8 +39,13 @@ interface FixedChoreSectionProps {
   onToggleOpen: () => void
   chores: FixedChore[]
   selectedDateKey: string
-  onCompleteChore: (choreId: string, doneBy: FlatmateId, minutes: number) => void
-  onUndoChore: (choreId: string) => void
+  onAddChoreLogs: (
+    choreId: string,
+    contributors: FlatmateId[],
+    minutesEach: number
+  ) => void
+  onUpdateChoreRecord: (choreId: string, recordId: string, minutes: number) => void
+  onRemoveChoreRecord: (choreId: string, recordId: string) => void
 }
 
 export function FixedChoreSection({
@@ -49,29 +55,43 @@ export function FixedChoreSection({
   onToggleOpen,
   chores,
   selectedDateKey,
-  onCompleteChore,
-  onUndoChore,
+  onAddChoreLogs,
+  onUpdateChoreRecord,
+  onRemoveChoreRecord,
 }: FixedChoreSectionProps) {
   const [expandedChoreId, setExpandedChoreId] = useState<string | null>(null)
   const isHall = zone === 'hall'
 
-  // Split strictly into Current Day's Work vs Future Scheduled Chores
   const todayChores = chores.filter(
-    (c) => c.scheduledDate === selectedDateKey || Boolean(c.completedByDate[selectedDateKey])
+    (c) =>
+      c.scheduledDate === selectedDateKey ||
+      (c.completedByDate[selectedDateKey]?.length ?? 0) > 0
   )
   const upcomingChores = chores.filter(
-    (c) => c.scheduledDate !== selectedDateKey && !c.completedByDate[selectedDateKey]
+    (c) =>
+      c.scheduledDate !== selectedDateKey &&
+      (c.completedByDate[selectedDateKey]?.length ?? 0) === 0
   )
 
   const pendingToday = chores.filter(
-    (c) => c.scheduledDate === selectedDateKey && !c.completedByDate[selectedDateKey]
+    (c) =>
+      c.scheduledDate === selectedDateKey &&
+      (c.completedByDate[selectedDateKey]?.length ?? 0) === 0
   )
   const myPendingToday = pendingToday.filter((c) => c.assignedTo === viewerId)
+  const myRejectedToday = chores.some((c) =>
+    (c.completedByDate[selectedDateKey] ?? []).some(
+      (r) => r.status === 'rejected' && r.doneBy === viewerId
+    )
+  )
 
   let attentionState: AttentionState = 'calm'
   let attentionLabel = 'None today'
 
-  if (myPendingToday.length > 0) {
+  if (myRejectedToday) {
+    attentionState = 'urgent-me'
+    attentionLabel = 'Needs fix'
+  } else if (myPendingToday.length > 0) {
     attentionState = 'urgent-me'
     attentionLabel = myPendingToday.length === 1 ? 'Your turn' : `${myPendingToday.length} yours`
   } else if (pendingToday.length > 0) {
@@ -79,7 +99,6 @@ export function FixedChoreSection({
     attentionLabel = `${pendingToday.length} due today`
   }
 
-  // Personalized subtitle showing "Me" where relevant
   const subtitle = isHall
     ? 'Shared • Me, ' +
       ['chandru', 'somil', 'mandar']
@@ -117,7 +136,10 @@ export function FixedChoreSection({
           </div>
 
           {todayChores.map((chore) => {
-            const record = chore.completedByDate[selectedDateKey]
+            const records = chore.completedByDate[selectedDateKey] ?? []
+            const hasRecords = records.length > 0
+            const rejectedRec = records.find((r) => r.status === 'rejected')
+            const allApproved = hasRecords && records.every((r) => r.status === 'approved')
             const isMine = chore.assignedTo === viewerId
             const isExpanded = expandedChoreId === chore.id
             const assigneeLabel = displayPerson(chore.assignedTo, viewerId)
@@ -127,39 +149,40 @@ export function FixedChoreSection({
                 key={chore.id}
                 className={cn(
                   'rounded-[24px] transition-colors duration-100 border',
-                  record
-                    ? 'bg-[#F0FDF4] border-[#BBF7D0]'
-                    : isExpanded
-                      ? 'bg-[#14141B] text-white border-[#14141B] shadow-lg'
-                      : isMine
-                        ? 'bg-[#14141B] text-white border-[#14141B] shadow-md'
-                        : 'bg-[#ECEBFF] text-[#111116] border-[#C9C6FF]'
+                  isExpanded
+                    ? 'bg-[#14141B] text-white border-[#14141B] shadow-lg'
+                    : rejectedRec
+                      ? 'bg-[#FEF2F2] text-[#111116] border-[#FECACA]'
+                      : allApproved
+                        ? 'bg-[#F0FDF4] text-[#111116] border-[#BBF7D0]'
+                        : hasRecords
+                          ? 'bg-[#FFFBEB] text-[#111116] border-[#FDE68A]'
+                          : isMine
+                            ? 'bg-[#14141B] text-white border-[#14141B] shadow-md'
+                            : 'bg-[#ECEBFF] text-[#111116] border-[#C9C6FF]'
                 )}
               >
-                <div className="flex items-center justify-between gap-3 px-4 py-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptics.tick()
-                      if (record) {
-                        onUndoChore(chore.id)
-                        return
-                      }
-                      setExpandedChoreId((prev) => (prev === chore.id ? null : chore.id))
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.tick()
+                    setExpandedChoreId((prev) => (prev === chore.id ? null : chore.id))
+                  }}
+                  className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left"
+                >
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span
                         className={cn(
                           'text-base font-extrabold tracking-tight',
-                          record && 'text-[#15803D] line-through decoration-[#15803D]/45'
+                          !isExpanded && allApproved && 'text-[#15803D]',
+                          !isExpanded && rejectedRec && 'text-[#B91C1C]'
                         )}
                       >
                         {chore.title}
                       </span>
 
-                      {!record && (
+                      {!hasRecords && (
                         <span
                           className={cn(
                             'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide',
@@ -176,77 +199,83 @@ export function FixedChoreSection({
                     <div
                       className={cn(
                         'mt-0.5 text-xs font-semibold',
-                        record
-                          ? 'text-[#15803D]/80'
-                          : isMine || isExpanded
-                            ? 'text-white/65'
-                            : 'text-[#4B4968]'
-                      )}
-                    >
-                      {record
-                        ? 'Completed on this day • Tap to undo'
-                        : `Scheduled for today • ${chore.cadenceLabel}`}
-                    </div>
-                  </button>
-
-                  {/* Right Action */}
-                  {record ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptics.tick()
-                        onUndoChore(chore.id)
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#16A34A] px-3.5 py-2 text-xs font-extrabold text-white"
-                    >
-                      <Check className="h-3.5 w-3.5 stroke-[3]" />
-                      <span>
-                        {displayPerson(record.doneBy, viewerId)} •{' '}
-                        {formatDuration(record.minutes)}
-                      </span>
-                      <Undo2 className="ml-0.5 h-3 w-3 opacity-75" />
-                    </button>
-                  ) : (
-                    <motion.button
-                      type="button"
-                      whileTap={{ scale: 0.93 }}
-                      transition={SPRINGS.snappy}
-                      onClick={() => {
-                        haptics.tick()
-                        setExpandedChoreId((prev) => (prev === chore.id ? null : chore.id))
-                      }}
-                      className={cn(
-                        'shrink-0 rounded-full px-4 py-2.5 text-xs font-extrabold transition-colors',
                         isExpanded
-                          ? 'bg-white/15 text-white'
-                          : isMine
-                            ? 'bg-white text-[#111116]'
-                            : 'bg-[#14141B] text-white'
+                          ? 'text-white/60'
+                          : rejectedRec
+                            ? 'text-[#B91C1C]'
+                            : hasRecords
+                              ? 'text-[#646373]'
+                              : isMine
+                                ? 'text-white/65'
+                                : 'text-[#4B4968]'
                       )}
                     >
-                      {isExpanded ? 'Close' : 'Log time'}
-                    </motion.button>
+                      {rejectedRec && rejectedRec.rejectionReason
+                        ? `Reason: ${rejectedRec.rejectionReason}`
+                        : allApproved
+                          ? 'Approved • Tap for details'
+                          : hasRecords
+                            ? 'Pending peer approval • Tap to manage'
+                            : `Scheduled for today • ${chore.cadenceLabel}`}
+                    </div>
+                  </div>
+
+                  {isExpanded ? (
+                    <span className="shrink-0 rounded-full bg-white/15 px-3.5 py-2 text-xs font-extrabold text-white">
+                      Close
+                    </span>
+                  ) : hasRecords ? (
+                    <RecordedSummaryBadge records={records} viewerId={viewerId} />
+                  ) : (
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-4 py-2.5 text-xs font-extrabold',
+                        isMine ? 'bg-white text-[#111116]' : 'bg-[#14141B] text-white'
+                      )}
+                    >
+                      Log time
+                    </span>
                   )}
-                </div>
+                </button>
 
                 <AnimatePresence initial={false}>
-                  {isExpanded && !record && (
+                  {isExpanded && (
                     <motion.div
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: 'auto', opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
                       transition={SPRINGS.collapse}
-                      className="overflow-hidden border-t border-white/10"
+                      className="overflow-hidden"
                     >
-                      <InlineEffortLogger
-                        eligiblePool={chore.eligiblePool}
-                        viewerId={viewerId}
-                        preferredPerson={chore.assignedTo}
-                        onSubmit={(doneBy, minutes) => {
-                          onCompleteChore(chore.id, doneBy, minutes)
-                          setExpandedChoreId(null)
-                        }}
-                      />
+                      {hasRecords ? (
+                        <RecordedEntryTray
+                          records={records}
+                          viewerId={viewerId}
+                          eligiblePool={chore.eligiblePool}
+                          onAddContributors={(people, mins) => {
+                            onAddChoreLogs(chore.id, people, mins)
+                            setExpandedChoreId(null)
+                          }}
+                          onUpdateRecord={(recId, mins) =>
+                            onUpdateChoreRecord(chore.id, recId, mins)
+                          }
+                          onRemoveRecord={(recId) =>
+                            onRemoveChoreRecord(chore.id, recId)
+                          }
+                        />
+                      ) : (
+                        <div className="border-t border-white/10">
+                          <InlineEffortLogger
+                            eligiblePool={chore.eligiblePool}
+                            viewerId={viewerId}
+                            preferredPerson={chore.assignedTo}
+                            onSubmit={(people, mins) => {
+                              onAddChoreLogs(chore.id, people, mins)
+                              setExpandedChoreId(null)
+                            }}
+                          />
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -256,7 +285,7 @@ export function FixedChoreSection({
         </div>
       )}
 
-      {/* 2. QUIET UPCOMING SCHEDULE: Read-only who + day; early completion is tucked inside on tap */}
+      {/* 2. QUIET UPCOMING SCHEDULE */}
       {upcomingChores.length > 0 && (
         <div className="space-y-1.5">
           <div className="px-1 pt-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#646373]">
@@ -305,7 +334,6 @@ export function FixedChoreSection({
                     </div>
                   </div>
 
-                  {/* Quiet Read-Only Schedule Tag (No confusing "Do today" button!) */}
                   {isExpanded ? (
                     <span className="shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white">
                       Close
@@ -327,7 +355,6 @@ export function FixedChoreSection({
                   )}
                 </button>
 
-                {/* Exempted Early Action — only appears if user deliberately taps row */}
                 <AnimatePresence initial={false}>
                   {isExpanded && (
                     <motion.div
@@ -340,9 +367,9 @@ export function FixedChoreSection({
                       <InlineEffortLogger
                         eligiblePool={chore.eligiblePool}
                         viewerId={viewerId}
-                        contextHint={`Exception: scheduled for ${formatShortDate(chore.scheduledDate)} (${assigneeLabel}) — logging early today`}
-                        onSubmit={(doneBy, minutes) => {
-                          onCompleteChore(chore.id, doneBy, minutes)
+                        contextHint={`Exception: scheduled for ${formatShortDate(chore.scheduledDate)} (${assigneeLabel}) — logging early`}
+                        onSubmit={(people, mins) => {
+                          onAddChoreLogs(chore.id, people, mins)
                           setExpandedChoreId(null)
                         }}
                       />

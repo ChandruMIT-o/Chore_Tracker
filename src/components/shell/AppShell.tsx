@@ -9,8 +9,9 @@ interface AppShellProps {
   direction: number
   onChangeRoute: (next: ShellRoute) => void
   aura: AuraTone
-  orbOpen: boolean
-  onToggleOrb: () => void
+  approveOpen: boolean
+  pendingCount: number
+  onToggleApprove: () => void
   drawerContent?: ReactNode
   children: ReactNode
 }
@@ -20,41 +21,32 @@ export function AppShell({
   direction,
   onChangeRoute,
   aura,
-  orbOpen,
-  onToggleOrb,
+  approveOpen,
+  pendingCount,
+  onToggleApprove,
   drawerContent,
   children,
 }: AppShellProps) {
   return (
     <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex justify-center">
       <div className="relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col bg-[#F5F4FA] sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden">
-        {/* Zero-cost GPU Radial Aura */}
         <AmbientAura tone={aura} />
 
-        {/* Main Viewport — Date Selector sits right at the very top of Home */}
+        {/* Main Viewport */}
         <main className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28">
           <AnimatePresence mode="wait" custom={direction} initial={false}>
             <motion.div
               key={activeRoute}
               custom={direction}
               variants={{
-                enter: (dir: number) => ({
-                  opacity: 0,
-                  x: dir * 20,
-                }),
-                center: {
-                  opacity: 1,
-                  x: 0,
-                },
-                exit: (dir: number) => ({
-                  opacity: 0,
-                  x: dir * -20,
-                }),
+                enter: (dir: number) => ({ opacity: 0, x: dir * 18 }),
+                center: { opacity: 1, x: 0 },
+                exit: (dir: number) => ({ opacity: 0, x: dir * -18 }),
               }}
               initial="enter"
               animate="center"
               exit="exit"
-              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.12, ease: [0.2, 0, 0, 1] }}
               className="space-y-2 will-change-transform"
             >
               {children}
@@ -62,24 +54,24 @@ export function AppShell({
           </AnimatePresence>
         </main>
 
-        {/* Floating Action Capsule (Triggered by Detached + Orb) */}
+        {/* Floating Approval Drawer */}
         <AnimatePresence>
-          {orbOpen && (
+          {approveOpen && (
             <>
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                onClick={onToggleOrb}
-                className="fixed sm:absolute inset-0 z-30 bg-[#111116]/35"
+                transition={{ duration: 0.12 }}
+                onClick={onToggleApprove}
+                className="fixed sm:absolute inset-0 z-30 bg-[#111116]/40"
               />
               <motion.div
-                initial={{ opacity: 0, y: 32, scale: 0.95 }}
+                initial={{ opacity: 0, y: 26, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 24, scale: 0.96 }}
-                transition={SPRINGS.liquid}
-                className="fixed sm:absolute inset-x-3.5 bottom-[calc(5.8rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-[calc(28rem-1.75rem)] rounded-[34px] bg-[#14141B] p-6 text-white shadow-2xl border border-white/12 will-change-transform"
+                exit={{ opacity: 0, y: 20, scale: 0.97 }}
+                transition={SPRINGS.collapse}
+                className="fixed sm:absolute inset-x-3.5 bottom-[calc(5.8rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-[calc(28rem-1.75rem)] rounded-[34px] bg-[#14141B] p-5 text-white shadow-2xl border border-white/12 will-change-transform"
               >
                 {drawerContent}
               </motion.div>
@@ -87,12 +79,13 @@ export function AppShell({
           )}
         </AnimatePresence>
 
-        {/* 120fps Split Floating Dock */}
+        {/* Split Floating Dock with Approve Button */}
         <SplitFloatingDock
           activeRoute={activeRoute}
           onSelectRoute={onChangeRoute}
-          orbOpen={orbOpen}
-          onToggleOrb={onToggleOrb}
+          approveOpen={approveOpen}
+          pendingCount={pendingCount}
+          onToggleApprove={onToggleApprove}
           aura={aura}
         />
       </div>

@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "database": "(default)",
+    "database": "flatsync",
     "location": "asia-south1",
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
@@ -8,7 +8,7 @@
   "functions": [
     {
       "source": "functions",
-      "codebase": "default",
+      "codebase": "flatsync",
       "disallowLegacyRuntimeConfig": true,
       "ignore": [
         "node_modules",
@@ -24,6 +24,7 @@
     }
   ],
   "hosting": {
+    "site": "flatsync-csm",
     "public": "dist",
     "ignore": [
       "firebase.json",

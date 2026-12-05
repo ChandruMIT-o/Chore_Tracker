@@ -19,6 +19,7 @@ export const FIREBASE_CONFIG = {
 } as const
 
 export const FIREBASE_REGION = 'asia-south1'
+export const FIRESTORE_DATABASE_ID = 'flatsync'
 
 const app = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG)
 
@@ -26,13 +27,17 @@ export const auth = getAuth(app)
 
 let dbInstance: Firestore
 try {
-  dbInstance = initializeFirestore(app, {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  })
+  dbInstance = initializeFirestore(
+    app,
+    {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    },
+    FIRESTORE_DATABASE_ID
+  )
 } catch {
-  dbInstance = getFirestore(app)
+  dbInstance = getFirestore(app, FIRESTORE_DATABASE_ID)
 }
 
 export const db = dbInstance

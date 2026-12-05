@@ -1,11 +1,15 @@
 /* eslint-disable require-jsdoc */
 import * as admin from "firebase-admin";
+import {getFirestore} from "firebase-admin/firestore";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 
 admin.initializeApp();
+
+const FIRESTORE_DB_ID = "flatsync";
+const flatsyncDb = () => getFirestore(admin.app(), FIRESTORE_DB_ID);
 
 // Colocated with Firestore in asia-south1; tight memory & instance caps
 setGlobalOptions({
@@ -55,6 +59,7 @@ interface StoredFlatDoc {
   adhocTasks?: StoredAdhocTask[];
   dayOffs?: StoredDayOff[];
   reminderSettings?: {enabled?: boolean; time?: string};
+  claimedProfiles?: Partial<Record<FlatmateId, {uid: string}>>;
 }
 
 // Sends a multicast FCM web push to all registered tokens for `to`
@@ -65,7 +70,7 @@ async function pushToFlatmate(
   body: string,
   tag: string
 ): Promise<number> {
-  const db = admin.firestore();
+  const db = flatsyncDb();
   const tokenRef = db.collection("fcmTokens").doc(to);
   const snap = await tokenRef.get();
   if (!snap.exists) return 0;
@@ -141,6 +146,16 @@ export const sendNudgePush = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Message body is required.");
   }
 
+  // Verify caller is actually the claimed owner of `from` (blocks other apps)
+  const flatSnap = await flatsyncDb().collection("flats").doc("main").get();
+  if (flatSnap.exists) {
+    const claims = (flatSnap.data() as StoredFlatDoc).claimedProfiles ?? {};
+    const claimedUid = claims[from]?.uid;
+    if (claimedUid && claimedUid !== request.auth.uid) {
+      throw new HttpsError("permission-denied", "Profile belongs to another.");
+    }
+  }
+
   const cleanBody = body.trim().slice(0, 120);
   const title =
     typeof taskTitle === "string" && taskTitle.trim().length > 0 ?
@@ -178,7 +193,7 @@ export const dailyChoreReminder = onSchedule(
     maxInstances: 1,
   },
   async () => {
-    const db = admin.firestore();
+    const db = flatsyncDb();
     const flatSnap = await db.collection("flats").doc("main").get();
     if (!flatSnap.exists) return;
 

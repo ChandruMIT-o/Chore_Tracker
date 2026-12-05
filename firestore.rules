@@ -75,6 +75,29 @@ service cloud.firestore {
         && data.updatedAt is string && data.updatedAt.size() <= 64;
     }
 
+    function isClaimedMember() {
+      return 'claimedProfiles' in resource.data
+        && (
+          ('chandru' in resource.data.claimedProfiles
+            && resource.data.claimedProfiles.chandru.uid == request.auth.uid)
+          || ('somil' in resource.data.claimedProfiles
+            && resource.data.claimedProfiles.somil.uid == request.auth.uid)
+          || ('mandar' in resource.data.claimedProfiles
+            && resource.data.claimedProfiles.mandar.uid == request.auth.uid)
+        );
+    }
+
+    function allThreeClaimed() {
+      return 'claimedProfiles' in resource.data
+        && 'chandru' in resource.data.claimedProfiles
+        && 'somil' in resource.data.claimedProfiles
+        && 'mandar' in resource.data.claimedProfiles;
+    }
+
+    function canAccessFlat() {
+      return !allThreeClaimed() || isClaimedMember();
+    }
+
     function isAdminUid() {
       return 'claimedProfiles' in resource.data
         && 'chandru' in resource.data.claimedProfiles
@@ -114,38 +137,35 @@ service cloud.firestore {
     // ===============================================================
 
     match /flats/{flatId} {
-      allow read: if isAuthenticated() && flatId == 'main';
+      allow read: if isAuthenticated()
+        && flatId == 'main'
+        && canAccessFlat();
       allow create: if isAuthenticated()
         && flatId == 'main'
         && isValidFlatState();
       allow update: if isAuthenticated()
         && flatId == 'main'
+        && canAccessFlat()
         && isValidFlatState()
         && preservesAllClaims();
       allow delete: if false;
     }
 
     match /fcmTokens/{flatmateId} {
-      allow read: if isAuthenticated() && isValidFlatmateId(flatmateId);
-      allow create, update: if isAuthenticated() && isValidFcmTokenDoc(flatmateId);
+      allow read: if isAuthenticated()
+        && isValidFlatmateId(flatmateId)
+        && (!exists(/databases/$(database)/documents/flats/main)
+            || !(flatmateId in get(/databases/$(database)/documents/flats/main).data.claimedProfiles)
+            || get(/databases/$(database)/documents/flats/main).data.claimedProfiles[flatmateId].uid == request.auth.uid);
+      allow create, update: if isAuthenticated()
+        && isValidFcmTokenDoc(flatmateId)
+        && (!exists(/databases/$(database)/documents/flats/main)
+            || !(flatmateId in get(/databases/$(database)/documents/flats/main).data.claimedProfiles)
+            || get(/databases/$(database)/documents/flats/main).data.claimedProfiles[flatmateId].uid == request.auth.uid);
       allow delete: if false;
     }
 
-    // Preserved legacy read rules from project template
-    match /users/{uid} {
-      allow read: if isAuthenticated() && (
-        request.auth.uid == uid ||
-        request.auth.token.role == 'admin'
-      );
-      allow write: if false;
-    }
-
-    match /leaderboard/{uid} {
-      allow read: if isAuthenticated();
-      allow write: if false;
-    }
-
-    // Default deny everything else
+    // Default deny everything else (dedicated `flatsync` database)
     match /{document=**} {
       allow read, write: if false;
     }

@@ -41,13 +41,13 @@ Make sure your PC and mobile device are connected to the **same Wi-Fi network**.
    - Enable **Authentication → Sign-in method → Anonymous** (silent zero-login auth for Firestore rules).
    - *(Optional, for closed-app Android background push)*: copy your Web Push **VAPID key** from **Project Settings → Cloud Messaging → Web Push certificates** into `.env.local` as `VITE_FIREBASE_VAPID_KEY=<key>`.
 
-2. **Build & deploy everything:**
+2. **Build & deploy everything (isolated from CryptoQuest):**
    ```powershell
    npm run build
-   firebase deploy --only hosting,firestore:rules,functions
+   firebase deploy --only hosting:flatsync-csm,firestore:rules,functions:flatsync
    ```
 
-3. **Install on Android / iOS:** Open `https://crypto-quest-01.web.app` in Chrome (Android) → `⋮` → **Install app** (or Safari Share → **Add to Home Screen** on iOS).
+3. **Install on Android / iOS:** Open `https://flatsync-csm.web.app` in Chrome (Android) → `⋮` → **Install app** (or Safari Share → **Add to Home Screen** on iOS).
 
 ---
 

@@ -66,6 +66,8 @@ export function HomeView({ viewerId, store }: HomeViewProps) {
         today={store.today}
         onSelectDate={handleSelectDate}
         viewerId={viewerId}
+        syncStatus={store.syncStatus}
+        syncError={store.syncError}
       />
 
       {/* Dynamic Kitchen Section */}

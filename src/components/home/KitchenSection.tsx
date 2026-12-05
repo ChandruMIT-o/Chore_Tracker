@@ -34,6 +34,7 @@ import type {
   SessionTaskKind,
 } from '../../types/chores'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
@@ -656,34 +657,24 @@ function KitchenItemRow({
       </button>
 
       {/* Expandable Multi-Contributor Logger OR Per-Contributor Manage Tray */}
-      <AnimatePresence initial={false}>
-        {isExpanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={SPRINGS.collapse}
-            className="overflow-hidden"
-          >
-            {hasRecords ? (
-              <RecordedEntryTray
-                records={records}
-                viewerId={viewerId}
-                eligiblePool={eligiblePool}
-                onAddContributors={onAddContributors}
-                onUpdateRecord={onUpdateRecord}
-                onRemoveRecord={onRemoveRecord}
-              />
-            ) : (
-              <InlineEffortLogger
-                eligiblePool={eligiblePool}
-                viewerId={viewerId}
-                onSubmit={onAddContributors}
-              />
-            )}
-          </motion.div>
+      <SmoothCollapse open={isExpanded}>
+        {hasRecords ? (
+          <RecordedEntryTray
+            records={records}
+            viewerId={viewerId}
+            eligiblePool={eligiblePool}
+            onAddContributors={onAddContributors}
+            onUpdateRecord={onUpdateRecord}
+            onRemoveRecord={onRemoveRecord}
+          />
+        ) : (
+          <InlineEffortLogger
+            eligiblePool={eligiblePool}
+            viewerId={viewerId}
+            onSubmit={onAddContributors}
+          />
         )}
-      </AnimatePresence>
+      </SmoothCollapse>
     </div>
   )
 }

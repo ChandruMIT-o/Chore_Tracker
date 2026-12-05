@@ -5,6 +5,7 @@ import { FLATMATES, toDateKey } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
+import type { SyncStatus } from '../../state/useChoreStore'
 import type { FlatmateId } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 
@@ -43,6 +44,8 @@ interface DateStripHeaderProps {
   today: Date
   onSelectDate: (date: Date) => void
   viewerId: FlatmateId
+  syncStatus?: SyncStatus
+  syncError?: string | null
 }
 
 export function DateStripHeader({
@@ -50,6 +53,8 @@ export function DateStripHeader({
   today,
   onSelectDate,
   viewerId,
+  syncStatus = 'connecting',
+  syncError,
 }: DateStripHeaderProps) {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
   const [pickerYear, setPickerYear] = useState(selectedDate.getFullYear())
@@ -109,8 +114,39 @@ export function DateStripHeader({
       <div className="mb-3 flex items-center justify-between gap-2 px-4">
         <div className="min-w-0 flex items-center gap-2">
           <div className="min-w-0">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#646373]">
-              {isTodaySelected ? 'Today' : `${WEEKDAYS[selectedDate.getDay()]}, ${selectedDate.getDate()}`}
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#646373]">
+              <span>
+                {isTodaySelected
+                  ? 'Today'
+                  : `${WEEKDAYS[selectedDate.getDay()]}, ${selectedDate.getDate()}`}
+              </span>
+              <span
+                title={syncError ?? (syncStatus === 'synced' ? 'Live synced' : syncStatus)}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold normal-case tracking-normal',
+                  syncStatus === 'synced'
+                    ? 'bg-[#DCFCE7] text-[#15803D]'
+                    : syncStatus === 'offline'
+                      ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                      : 'bg-[#ECEBFF] text-[#4946D6]'
+                )}
+              >
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 rounded-full',
+                    syncStatus === 'synced'
+                      ? 'bg-[#16A34A]'
+                      : syncStatus === 'offline'
+                        ? 'bg-[#DC2626]'
+                        : 'bg-[#5E5CE6] animate-pulse'
+                  )}
+                />
+                {syncStatus === 'synced'
+                  ? 'Live'
+                  : syncStatus === 'offline'
+                    ? 'Offline'
+                    : 'Syncing'}
+              </span>
             </div>
             <h1 className="font-display truncate text-xl font-extrabold tracking-tight text-[#111116]">
               {MONTHS_FULL[viewMonth]} {viewYear}

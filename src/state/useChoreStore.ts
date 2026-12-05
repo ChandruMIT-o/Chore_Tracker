@@ -203,10 +203,11 @@ export function useChoreStore() {
   const today = useMemo(() => new Date(), [])
   const [data, setData] = useState<StoredChoreData>(() => loadInitialData(new Date()))
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
+  const [syncError, setSyncError] = useState<string | null>(null)
   const [authUid, setAuthUid] = useState<string | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const remoteHydratedRef = useRef(false)
-  const skipNextRemoteWriteRef = useRef(false)
+  const isRemoteUpdateRef = useRef(false)
   const writeTimerRef = useRef<number | null>(null)
   const latestDataRef = useRef<StoredChoreData>(data)
 
@@ -224,6 +225,7 @@ export function useChoreStore() {
       if (cancelled) return
       if (!user) {
         setSyncStatus('offline')
+        setSyncError('Anonymous Auth is not enabled in Firebase Console')
         setAuthReady(true)
         return
       }
@@ -234,16 +236,27 @@ export function useChoreStore() {
         ref,
         (snap) => {
           if (cancelled) return
-          setSyncStatus('synced')
           setAuthReady(true)
 
+          // Never seed from a local cache miss — wait for the live server response
           if (!snap.exists()) {
-            // Seed brand-new Firestore document once
+            if (snap.metadata.fromCache) {
+              return
+            }
+            setSyncStatus('synced')
+            setSyncError(null)
             remoteHydratedRef.current = true
             void setDoc(ref, sanitizeForFirestore(latestDataRef.current)).catch((err) => {
               console.warn('[FlatSync] Initial Firestore seed failed:', err)
+              setSyncStatus('offline')
+              setSyncError(err?.code ?? 'Seed write failed')
             })
             return
+          }
+
+          if (!snap.metadata.fromCache) {
+            setSyncStatus('synced')
+            setSyncError(null)
           }
 
           // Ignore our own pending local echo
@@ -252,20 +265,27 @@ export function useChoreStore() {
             return
           }
 
+          // Cancel any queued local write so a remote update is never clobbered
+          if (writeTimerRef.current !== null) {
+            window.clearTimeout(writeTimerRef.current)
+            writeTimerRef.current = null
+          }
+
           const remote = hydrateChoreData(
             snap.data() as Partial<StoredChoreData>,
             createInitialFixedChores(today)
           )
           remoteHydratedRef.current = true
           if (remote) {
-            skipNextRemoteWriteRef.current = true
+            isRemoteUpdateRef.current = true
             setData(remote)
           }
         },
         (err) => {
-          console.warn('[FlatSync] Firestore listener offline:', err?.code ?? err)
+          console.warn('[FlatSync] Firestore listener error:', err?.code ?? err)
           if (!cancelled) {
             setSyncStatus('offline')
+            setSyncError(err?.code ?? 'Firestore connection failed')
             setAuthReady(true)
           }
         }
@@ -291,8 +311,8 @@ export function useChoreStore() {
       // ignore storage quota errors
     }
 
-    if (skipNextRemoteWriteRef.current) {
-      skipNextRemoteWriteRef.current = false
+    if (isRemoteUpdateRef.current) {
+      isRemoteUpdateRef.current = false
       return
     }
     if (!remoteHydratedRef.current) return
@@ -301,9 +321,12 @@ export function useChoreStore() {
       window.clearTimeout(writeTimerRef.current)
     }
     writeTimerRef.current = window.setTimeout(() => {
+      writeTimerRef.current = null
       const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
-      void setDoc(ref, sanitizeForFirestore(data)).catch((err) => {
+      void setDoc(ref, sanitizeForFirestore(latestDataRef.current)).catch((err) => {
         console.warn('[FlatSync] Firestore write failed:', err)
+        setSyncStatus('offline')
+        setSyncError(err?.code ?? 'Write failed')
       })
     }, WRITE_DEBOUNCE_MS)
   }, [data])
@@ -1426,6 +1449,7 @@ export function useChoreStore() {
   return {
     today,
     syncStatus,
+    syncError,
     authUid,
     authReady,
     kitchenByDate: data.kitchenByDate,

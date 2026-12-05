@@ -1,9 +1,10 @@
 import { ChevronDown } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
 export type AttentionState = 'urgent-me' | 'attention' | 'calm'
@@ -118,20 +119,10 @@ export function CollapsibleSectionCard({
         </div>
       </button>
 
-      {/* Snappy Collapsible Body */}
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={SPRINGS.collapse}
-            className="overflow-hidden"
-          >
-            <div className="px-5 pb-5 pt-0.5 space-y-3">{children}</div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* GPU-friendly CSS Grid Collapsible Body */}
+      <SmoothCollapse open={open}>
+        <div className="px-5 pb-5 pt-0.5 space-y-3">{children}</div>
+      </SmoothCollapse>
     </SurfaceCard>
   )
 }

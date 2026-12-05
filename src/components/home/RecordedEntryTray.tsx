@@ -1,11 +1,10 @@
 import { AlertTriangle, Check, Clock3, Lock, Pencil, Trash2, UserPlus } from 'lucide-react'
-import { motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { displayPerson, formatDuration } from '../../data/initialChores'
-import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { EffortRecord, FlatmateId } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 import { InlineEffortLogger } from './InlineEffortLogger'
 
 /**
@@ -67,15 +66,6 @@ interface RecordedEntryTrayProps {
   onRemoveRecord: (recordId: string) => void
 }
 
-/**
- * Expanded panel for a task that already has 1+ contributor logs:
- * - Lists each person's log with its approval status & rejection reason
- * - Enforces:
- *   - Approved logs are locked for non-admin flatmates
- *   - Chandru (admin) can 2-step undo any entry (including others' entries)
- *   - Unapproved logs can be updated or 2-step undone by their owner (or Chandru)
- * - Allows adding another contributor if the task was shared with different durations!
- */
 export function RecordedEntryTray({
   records,
   viewerId,
@@ -101,7 +91,7 @@ export function RecordedEntryTray({
 
   return (
     <div className="border-t border-white/10 px-4 pb-4 pt-3 space-y-2.5 text-white">
-      <div className="text-[11px] font-bold uppercase tracking-wider text-white/45">
+      <div className="px-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white/45">
         Logged Contributions ({records.length})
       </div>
 
@@ -109,58 +99,59 @@ export function RecordedEntryTray({
       <div className="space-y-2">
         {records.map((rec) => {
           const isOwner = rec.doneBy === viewerId
-          // Once approved: non-admin CANNOT edit or undo; Chandru (admin) can still undo if needed
           const canEdit = rec.status !== 'approved' && (isOwner || isAdmin)
-          const canUndo =
-            isAdmin || (isOwner && rec.status !== 'approved')
+          const canUndo = isAdmin || (isOwner && rec.status !== 'approved')
           const isEditing = editingRecordId === rec.id
           const isArmed = armedUndoId === rec.id
 
           return (
             <div
               key={rec.id}
-              className="rounded-2xl bg-white/8 border border-white/10 p-3 space-y-2"
+              className="rounded-[22px] bg-white/8 border border-white/10 p-3 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-extrabold text-white">
-                      {displayPerson(rec.doneBy, viewerId)} • {formatDuration(rec.minutes)}
-                    </span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FlatmateAvatar id={rec.doneBy} size="xs" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-extrabold text-white">
+                        {displayPerson(rec.doneBy, viewerId)} • {formatDuration(rec.minutes)}
+                      </span>
 
-                    {rec.status === 'approved' && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#16A34A]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#86EFAC]">
-                        <Lock className="h-2.5 w-2.5" />
-                        <span>
-                          Approved
-                          {rec.approvedBy
-                            ? ` by ${displayPerson(rec.approvedBy, viewerId)}`
-                            : ''}
+                      {rec.status === 'approved' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#16A34A]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#86EFAC]">
+                          <Lock className="h-2.5 w-2.5" />
+                          <span>
+                            Approved
+                            {rec.approvedBy
+                              ? ` by ${displayPerson(rec.approvedBy, viewerId)}`
+                              : ''}
+                          </span>
                         </span>
-                      </span>
-                    )}
+                      )}
 
-                    {rec.status === 'pending' && (
-                      <span className="rounded-full bg-[#F59E0B]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#FCD34D]">
-                        Pending approval
-                      </span>
-                    )}
+                      {rec.status === 'pending' && (
+                        <span className="rounded-full bg-[#F59E0B]/25 px-2 py-0.5 text-[10px] font-extrabold text-[#FCD34D]">
+                          Pending
+                        </span>
+                      )}
 
-                    {rec.status === 'rejected' && (
-                      <span className="rounded-full bg-[#EF4444]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#FCA5A5]">
-                        Not approved
-                      </span>
+                      {rec.status === 'rejected' && (
+                        <span className="rounded-full bg-[#EF4444]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#FCA5A5]">
+                          Rejected
+                        </span>
+                      )}
+                    </div>
+
+                    {rec.status === 'rejected' && rec.rejectionReason && (
+                      <p className="mt-1 text-xs font-semibold text-[#FCA5A5]">
+                        Reason: {rec.rejectionReason}
+                      </p>
                     )}
                   </div>
-
-                  {rec.status === 'rejected' && rec.rejectionReason && (
-                    <p className="mt-1 text-xs font-semibold text-[#FCA5A5]">
-                      Reason: {rec.rejectionReason}
-                    </p>
-                  )}
                 </div>
 
-                {/* Per-Entry Action Buttons */}
+                {/* Tactile Pill Action Buttons */}
                 <div className="flex shrink-0 items-center gap-1.5">
                   {canEdit && (
                     <button
@@ -170,10 +161,10 @@ export function RecordedEntryTray({
                         setEditingRecordId((curr) => (curr === rec.id ? null : rec.id))
                       }}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition-colors',
+                        'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition-all active:scale-94',
                         isEditing
                           ? 'bg-white text-[#111116]'
-                          : 'bg-white/10 text-white/80'
+                          : 'bg-white/12 text-white/90 active:bg-white/20'
                       )}
                     >
                       <Pencil className="h-3 w-3" />
@@ -182,10 +173,8 @@ export function RecordedEntryTray({
                   )}
 
                   {canUndo && (
-                    <motion.button
+                    <button
                       type="button"
-                      whileTap={{ scale: 0.94 }}
-                      transition={SPRINGS.snappy}
                       onClick={() => {
                         if (!isArmed) {
                           haptics.tick()
@@ -196,15 +185,15 @@ export function RecordedEntryTray({
                         onRemoveRecord(rec.id)
                       }}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold transition-colors',
+                        'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition-all active:scale-94',
                         isArmed
                           ? 'bg-[#EF4444] text-white'
-                          : 'bg-white/10 text-white/75'
+                          : 'bg-white/12 text-white/80 active:bg-white/20'
                       )}
                     >
                       <Trash2 className="h-3 w-3" />
                       <span>{isArmed ? 'Confirm?' : 'Undo'}</span>
-                    </motion.button>
+                    </button>
                   )}
                 </div>
               </div>
@@ -219,8 +208,8 @@ export function RecordedEntryTray({
                     allowMultiple={false}
                     contextHint={
                       rec.status === 'rejected'
-                        ? 'Update time & resubmit for approval:'
-                        : 'Select updated duration:'
+                        ? 'Update time & resubmit for approval'
+                        : 'Select updated duration'
                     }
                     onSubmit={(_, mins) => {
                       onUpdateRecord(rec.id, mins)
@@ -236,7 +225,7 @@ export function RecordedEntryTray({
 
       {/* Add Co-Worker / Shared Contributor Option */}
       {remainingPool.length > 0 && (
-        <div className="pt-1">
+        <div className="pt-0.5">
           {!addingCoWorker ? (
             <button
               type="button"
@@ -244,17 +233,17 @@ export function RecordedEntryTray({
                 haptics.tick()
                 setAddingCoWorker(true)
               }}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-white/10 py-2.5 text-xs font-extrabold text-white/90 active:bg-white/15"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-dashed border-white/20 bg-white/[0.04] py-2.5 text-xs font-extrabold text-white/85 transition-transform active:scale-97 active:bg-white/10"
             >
-              <UserPlus className="h-3.5 w-3.5" />
-              <span>Shared task? Add another person</span>
+              <UserPlus className="h-3.5 w-3.5 text-[#B8F34E]" />
+              <span>Add co-contributor</span>
             </button>
           ) : (
             <div className="rounded-2xl bg-black/30 pt-1">
               <InlineEffortLogger
                 eligiblePool={remainingPool}
                 viewerId={viewerId}
-                contextHint="Add co-contributor(s) for this task:"
+                contextHint="Add co-contributor(s) for this task"
                 onSubmit={(people, mins) => {
                   onAddContributors(people, mins)
                   setAddingCoWorker(false)

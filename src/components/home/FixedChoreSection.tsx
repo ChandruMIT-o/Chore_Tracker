@@ -1,11 +1,10 @@
 import { Bath, CalendarClock, Sofa, Trash2 } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { displayPerson, formatShortDate } from '../../data/initialChores'
-import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { FixedChore, FixedZone, FlatmateId } from '../../types/chores'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { PostponeControl } from './PostponeControl'
@@ -253,60 +252,50 @@ const ZONE_META: Record<
                       )}
                     </button>
 
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={SPRINGS.collapse}
-                          className="overflow-hidden"
-                        >
-                          {hasRecords ? (
-                            <RecordedEntryTray
-                              records={records}
-                              viewerId={viewerId}
-                              eligiblePool={chore.eligiblePool}
-                              onAddContributors={(people, mins) => {
-                                onAddChoreLogs(chore.id, people, mins)
-                                setExpandedChoreId(null)
-                              }}
-                              onUpdateRecord={(recId, mins) =>
-                                onUpdateChoreRecord(chore.id, recId, mins)
-                              }
-                              onRemoveRecord={(recId) =>
-                                onRemoveChoreRecord(chore.id, recId)
-                              }
-                            />
-                          ) : (
-                            <div className="border-t border-white/10">
-                              <InlineEffortLogger
-                                eligiblePool={chore.eligiblePool}
-                                viewerId={viewerId}
-                                preferredPerson={chore.assignedTo}
-                                onSubmit={(people, mins) => {
-                                  onAddChoreLogs(chore.id, people, mins)
-                                  setExpandedChoreId(null)
-                                }}
-                              />
-                              {!!chore.maxPostponeDays &&
-                                chore.scheduledDate === selectedDateKey &&
-                                onRequestPostpone &&
-                                onClearPostpone && (
-                                  <div className="px-4 pb-4">
-                                    <PostponeControl
-                                      chore={chore}
-                                      viewerId={viewerId}
-                                      onRequest={(toDate) => onRequestPostpone(chore.id, toDate)}
-                                      onClear={() => onClearPostpone(chore.id)}
-                                    />
-                                  </div>
-                                )}
-                            </div>
-                          )}
-                        </motion.div>
+                    <SmoothCollapse open={isExpanded}>
+                      {hasRecords ? (
+                        <RecordedEntryTray
+                          records={records}
+                          viewerId={viewerId}
+                          eligiblePool={chore.eligiblePool}
+                          onAddContributors={(people, mins) => {
+                            onAddChoreLogs(chore.id, people, mins)
+                            setExpandedChoreId(null)
+                          }}
+                          onUpdateRecord={(recId, mins) =>
+                            onUpdateChoreRecord(chore.id, recId, mins)
+                          }
+                          onRemoveRecord={(recId) =>
+                            onRemoveChoreRecord(chore.id, recId)
+                          }
+                        />
+                      ) : (
+                        <div className="border-t border-white/10">
+                          <InlineEffortLogger
+                            eligiblePool={chore.eligiblePool}
+                            viewerId={viewerId}
+                            preferredPerson={chore.assignedTo}
+                            onSubmit={(people, mins) => {
+                              onAddChoreLogs(chore.id, people, mins)
+                              setExpandedChoreId(null)
+                            }}
+                          />
+                          {!!chore.maxPostponeDays &&
+                            chore.scheduledDate === selectedDateKey &&
+                            onRequestPostpone &&
+                            onClearPostpone && (
+                              <div className="px-4 pb-4">
+                                <PostponeControl
+                                  chore={chore}
+                                  viewerId={viewerId}
+                                  onRequest={(toDate) => onRequestPostpone(chore.id, toDate)}
+                                  onClear={() => onClearPostpone(chore.id)}
+                                />
+                              </div>
+                            )}
+                        </div>
                       )}
-                    </AnimatePresence>
+                    </SmoothCollapse>
                   </div>
                 )
               })}
@@ -383,27 +372,17 @@ const ZONE_META: Record<
                       )}
                     </button>
 
-                    <AnimatePresence initial={false}>
-                      {isExpanded && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: 'auto', opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={SPRINGS.collapse}
-                          className="overflow-hidden border-t border-white/10"
-                        >
-                          <InlineEffortLogger
-                            eligiblePool={chore.eligiblePool}
-                            viewerId={viewerId}
-                            contextHint={`Exception: scheduled for ${formatShortDate(chore.scheduledDate)} (${assigneeLabel}) — logging early`}
-                            onSubmit={(people, mins) => {
-                              onAddChoreLogs(chore.id, people, mins)
-                              setExpandedChoreId(null)
-                            }}
-                          />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                    <SmoothCollapse open={isExpanded} className={isExpanded ? 'border-t border-white/10' : ''}>
+                      <InlineEffortLogger
+                        eligiblePool={chore.eligiblePool}
+                        viewerId={viewerId}
+                        contextHint={`Exception: scheduled for ${formatShortDate(chore.scheduledDate)} (${assigneeLabel}) — logging early`}
+                        onSubmit={(people, mins) => {
+                          onAddChoreLogs(chore.id, people, mins)
+                          setExpandedChoreId(null)
+                        }}
+                      />
+                    </SmoothCollapse>
                   </div>
                 )
               })}

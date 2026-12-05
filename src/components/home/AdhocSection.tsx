@@ -17,6 +17,7 @@ import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { AdhocDifficulty, AdhocTask, FlatmateId } from '../../types/chores'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
@@ -441,71 +442,61 @@ export function AdhocSection({
                   )}
                 </button>
 
-                <AnimatePresence initial={false}>
-                  {isExpanded && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={SPRINGS.collapse}
-                      className="overflow-hidden"
-                    >
-                      {hasRecords ? (
-                        <RecordedEntryTray
-                          records={records}
-                          viewerId={viewerId}
-                          eligiblePool={ALL_THREE}
-                          onAddContributors={(people, mins) => {
-                            onAddLogs(task.id, people, mins)
-                            setExpandedId(null)
-                          }}
-                          onUpdateRecord={(recId, mins) => onUpdateRecord(task.id, recId, mins)}
-                          onRemoveRecord={(recId) => onRemoveRecord(task.id, recId)}
-                        />
-                      ) : (
-                        <div className="border-t border-white/10">
-                          <InlineEffortLogger
-                            eligiblePool={ALL_THREE}
-                            viewerId={viewerId}
-                            preferredPerson={task.plannedFor ?? undefined}
-                            onSubmit={(people, mins) => {
-                              onAddLogs(task.id, people, mins)
-                              setExpandedId(null)
-                            }}
-                          />
-                        </div>
-                      )}
-
-                      {canDelete && (
-                        <div className="flex justify-end px-4 pb-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!isArmed) {
-                                haptics.tick()
-                                setArmedDeleteId(task.id)
-                                window.setTimeout(() => {
-                                  setArmedDeleteId((curr) => (curr === task.id ? null : curr))
-                                }, 3000)
-                                return
-                              }
-                              haptics.pop()
-                              onRemoveTask(task.id)
-                              setExpandedId(null)
-                            }}
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
-                              isArmed ? 'bg-[#EF4444] text-white' : 'bg-white/10 text-white/60'
-                            )}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            {isArmed ? 'Tap again to delete' : 'Delete task'}
-                          </button>
-                        </div>
-                      )}
-                    </motion.div>
+                <SmoothCollapse open={isExpanded}>
+                  {hasRecords ? (
+                    <RecordedEntryTray
+                      records={records}
+                      viewerId={viewerId}
+                      eligiblePool={ALL_THREE}
+                      onAddContributors={(people, mins) => {
+                        onAddLogs(task.id, people, mins)
+                        setExpandedId(null)
+                      }}
+                      onUpdateRecord={(recId, mins) => onUpdateRecord(task.id, recId, mins)}
+                      onRemoveRecord={(recId) => onRemoveRecord(task.id, recId)}
+                    />
+                  ) : (
+                    <div className="border-t border-white/10">
+                      <InlineEffortLogger
+                        eligiblePool={ALL_THREE}
+                        viewerId={viewerId}
+                        preferredPerson={task.plannedFor ?? undefined}
+                        onSubmit={(people, mins) => {
+                          onAddLogs(task.id, people, mins)
+                          setExpandedId(null)
+                        }}
+                      />
+                    </div>
                   )}
-                </AnimatePresence>
+
+                  {canDelete && (
+                    <div className="flex justify-end px-4 pb-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isArmed) {
+                            haptics.tick()
+                            setArmedDeleteId(task.id)
+                            window.setTimeout(() => {
+                              setArmedDeleteId((curr) => (curr === task.id ? null : curr))
+                            }, 3000)
+                            return
+                          }
+                          haptics.pop()
+                          onRemoveTask(task.id)
+                          setExpandedId(null)
+                        }}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
+                          isArmed ? 'bg-[#EF4444] text-white' : 'bg-white/10 text-white/60'
+                        )}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {isArmed ? 'Tap again to delete' : 'Delete task'}
+                      </button>
+                    </div>
+                  )}
+                </SmoothCollapse>
               </div>
             )
           })}

@@ -9,10 +9,10 @@ interface FlatmateAvatarProps {
 }
 
 const SIZE_CLASSES = {
-  xs: 'h-6 w-6 rounded-full',
-  sm: 'h-9 w-9 rounded-2xl',
-  md: 'h-10 w-10 rounded-2xl',
-  lg: 'h-16 w-16 rounded-[22px]',
+  xs: 'h-7 w-7 rounded-full',
+  sm: 'h-11 w-11 rounded-2xl',
+  md: 'h-12 w-12 rounded-2xl',
+  lg: 'h-[74px] w-[74px] rounded-[24px]',
 } as const
 
 export function FlatmateAvatar({
@@ -28,9 +28,8 @@ export function FlatmateAvatar({
       alt={mate.name}
       loading="eager"
       decoding="async"
-      style={{ borderColor: mate.dotHex }}
       className={cn(
-        'shrink-0 object-cover border-2 bg-[#ECEBFF]',
+        'shrink-0 object-cover',
         SIZE_CLASSES[size],
         className
       )}

@@ -5,6 +5,7 @@ import { FLATMATES } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { haptics } from '../../lib/haptics'
 import { triggerNativeNotification } from '../../lib/scheduleAdjust'
+import { playNotificationChime } from '../../lib/sound'
 import type { AppNotification } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 
@@ -27,6 +28,7 @@ export function NotificationBanner({
     firedIdsRef.current.add(notification.id)
 
     haptics.pop()
+    playNotificationChime()
     const senderName =
       notification.from === 'system'
         ? 'FlatSync'

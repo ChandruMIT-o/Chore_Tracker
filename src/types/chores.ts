@@ -118,8 +118,12 @@ export interface FixedChore {
   /** Allowed pool: Hall = all 3, Bathroom = only mandar & chandru */
   eligiblePool: FlatmateId[]
   assignedTo: FlatmateId
-  /** YYYY-MM-DD scheduled due date */
+  /** YYYY-MM-DD scheduled due date (empty string for unflagged on-demand chores like dustbins) */
   scheduledDate: string
+  /** On-demand turn tracker (e.g. dustbins: anyone flags it full, 1-tap empty with defaultMinutes) */
+  onDemand?: boolean
+  /** Default minutes assumed in background when 1-tap completed (e.g. 5m for dustbins) */
+  defaultMinutes?: number
   /** Map of YYYY-MM-DD -> array of EffortRecord (supports shared completion) */
   completedByDate: Record<string, EffortRecord[]>
   /** Defaults to 'after_contributor' */

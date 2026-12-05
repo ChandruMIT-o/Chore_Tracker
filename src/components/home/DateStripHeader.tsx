@@ -1,7 +1,7 @@
-import { Calendar, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FLATMATES, toDateKey } from '../../data/initialChores'
+import { toDateKey } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
@@ -68,7 +68,6 @@ export function DateStripHeader({
   const selectedKey = toDateKey(selectedDate)
   const todayKey = toDateKey(today)
   const isTodaySelected = selectedKey === todayKey
-  const viewer = FLATMATES[viewerId]
 
   const monthDays = useMemo(() => {
     const count = new Date(viewYear, viewMonth + 1, 0).getDate()
@@ -112,104 +111,91 @@ export function DateStripHeader({
 
   return (
     <section className="relative z-30 rounded-[32px] glass-card border border-white/95 pt-4 pb-3.5">
-      {/* Top Row: Month Title (Left) + Viewer Identity & Calendar Month Buttons (Right) */}
+      {/* Compact Top Row: Tappable Month+Year (Left) + Today Reset & Avatar (Right) */}
       <div className="mb-3 flex items-center justify-between gap-2 px-4">
-        <div className="min-w-0 flex items-center gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#646373]">
-              <span>
-                {isTodaySelected
-                  ? 'Today'
-                  : `${WEEKDAYS[selectedDate.getDay()]}, ${selectedDate.getDate()}`}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (syncStatus === 'offline' || syncError) {
-                    haptics.tick()
-                    setShowSyncInfo((prev) => !prev)
-                  }
-                }}
-                title={syncError ?? (syncStatus === 'synced' ? 'Live synced' : syncStatus)}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold normal-case tracking-normal',
-                  syncStatus === 'synced'
-                    ? 'bg-[#DCFCE7] text-[#15803D]'
-                    : syncStatus === 'offline'
-                      ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                      : 'bg-[#ECEBFF] text-[#4946D6]'
-                )}
-              >
-                <span
-                  className={cn(
-                    'h-1.5 w-1.5 rounded-full',
-                    syncStatus === 'synced'
-                      ? 'bg-[#16A34A]'
-                      : syncStatus === 'offline'
-                        ? 'bg-[#DC2626]'
-                        : 'bg-[#5E5CE6] animate-pulse'
-                  )}
-                />
-                {syncStatus === 'synced'
-                  ? 'Live'
-                  : syncStatus === 'offline'
-                    ? 'Offline'
-                    : 'Syncing'}
-              </button>
-              <span className="text-[9px] font-bold normal-case tracking-normal text-[#646373]/70">
-                {APP_VERSION}
-              </span>
-            </div>
-            <h1 className="font-display truncate text-xl font-extrabold tracking-tight text-[#111116]">
-              {MONTHS_FULL[viewMonth]} {viewYear}
-            </h1>
-          </div>
-
-          {!isTodaySelected && (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.92 }}
-              transition={SPRINGS.snappy}
-              onClick={() => {
-                haptics.tap()
-                setPickerYear(today.getFullYear())
-                onSelectDate(new Date(today))
-              }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#ECEBFF] px-2.5 py-1.5 text-xs font-extrabold text-[#4946D6]"
-            >
-              <RotateCcw className="h-3 w-3 stroke-[2.5]" />
-              <span>Today</span>
-            </motion.button>
-          )}
-        </div>
-
-        {/* Right Controls: Signed-in Profile Chip (read-only) + Calendar Month Selector */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex h-11 items-center gap-2 rounded-2xl bg-[#F5F4FA] pl-2 pr-3 text-xs font-extrabold text-[#111116]">
-            <FlatmateAvatar id={viewerId} size="xs" />
-            <span>{viewer.name}</span>
-          </div>
-
-          <motion.button
+        <div className="min-w-0">
+          <button
             type="button"
-            whileTap={{ scale: 0.93 }}
-            transition={SPRINGS.snappy}
             onClick={() => {
               haptics.tap()
               setPickerYear(viewYear)
               setMonthPickerOpen((prev) => !prev)
             }}
             aria-label="Select Month"
-            className={cn(
-              'flex h-11 items-center gap-1.5 rounded-2xl px-3.5 text-xs font-extrabold transition-colors border',
-              monthPickerOpen
-                ? 'bg-[#14141B] text-white border-[#14141B]'
-                : 'bg-[#ECEBFF] text-[#111116] border-white'
-            )}
+            className="inline-flex items-center gap-1.5 text-left active:opacity-75"
           >
-            <Calendar className="h-4 w-4 stroke-[2.4]" />
-            <span>{MONTHS_SHORT[viewMonth]}</span>
-          </motion.button>
+            <h1 className="font-display truncate text-xl font-extrabold tracking-tight text-[#111116]">
+              {MONTHS_FULL[viewMonth]} {viewYear}
+            </h1>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 shrink-0 text-[#646373] transition-transform duration-150',
+                monthPickerOpen && 'rotate-180 text-[#111116]'
+              )}
+            />
+          </button>
+
+          <div className="mt-0.5 flex items-center gap-2 text-[10px] font-bold text-[#646373]">
+            <span>
+              {isTodaySelected
+                ? 'Today'
+                : `${WEEKDAYS[selectedDate.getDay()]}, ${selectedDate.getDate()} ${MONTHS_SHORT[viewMonth]}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (syncStatus === 'offline' || syncError) {
+                  haptics.tick()
+                  setShowSyncInfo((prev) => !prev)
+                }
+              }}
+              title={syncError ?? (syncStatus === 'synced' ? 'Live synced' : syncStatus)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold',
+                syncStatus === 'synced'
+                  ? 'bg-[#DCFCE7] text-[#15803D]'
+                  : syncStatus === 'offline'
+                    ? 'bg-[#FEE2E2] text-[#B91C1C]'
+                    : 'bg-[#ECEBFF] text-[#4946D6]'
+              )}
+            >
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  syncStatus === 'synced'
+                    ? 'bg-[#16A34A]'
+                    : syncStatus === 'offline'
+                      ? 'bg-[#DC2626]'
+                      : 'bg-[#5E5CE6] animate-pulse'
+                )}
+              />
+              {syncStatus === 'synced'
+                ? 'Live'
+                : syncStatus === 'offline'
+                  ? 'Offline'
+                  : 'Syncing'}
+            </button>
+            <span className="text-[#646373]/65">{APP_VERSION}</span>
+          </div>
+        </div>
+
+        {/* Right: Optional Today reset pill + Clean Signed-In Avatar */}
+        <div className="flex shrink-0 items-center gap-2">
+          {!isTodaySelected && (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.tap()
+                setPickerYear(today.getFullYear())
+                onSelectDate(new Date(today))
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-[#14141B] px-3 py-1.5 text-xs font-extrabold text-white transition-transform active:scale-93"
+            >
+              <RotateCcw className="h-3 w-3 stroke-[2.5]" />
+              <span>Today</span>
+            </button>
+          )}
+          <FlatmateAvatar id={viewerId} size="sm" />
         </div>
       </div>
 

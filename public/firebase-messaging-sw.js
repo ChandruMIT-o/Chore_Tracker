@@ -22,17 +22,23 @@ messaging.onBackgroundMessage((payload) => {
     icon: '/pwa-icon.svg',
     badge: '/pwa-icon.svg',
     tag: payload.data?.tag || 'flatsync-push',
+    silent: false,
+    renotify: true,
+    vibrate: [200, 90, 220],
     data: { url: '/' },
   })
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetUrl = event.notification.data?.url || '/'
+  const rawUrl = event.notification.data?.url || '/'
+  const targetUrl = new URL(rawUrl, self.location.origin).href
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
-        if ('focus' in client) return client.focus()
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus()
+        }
       }
       if (clients.openWindow) return clients.openWindow(targetUrl)
     })

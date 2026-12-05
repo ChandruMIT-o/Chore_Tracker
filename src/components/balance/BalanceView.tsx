@@ -24,6 +24,7 @@ import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { useChoreStore } from '../../state/useChoreStore'
 import type { FlatmateId } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 import { SegmentedPill } from '../ui/SegmentedPill'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
@@ -157,6 +158,14 @@ export function BalanceView({ viewerId, store, onOpenSettings }: BalanceViewProp
                 </span>
               )}
             </div>
+            {hasData && (
+              <p className="mt-1 text-xs font-semibold text-white/55 tabular-nums">
+                Contributed{' '}
+                <span className="font-extrabold text-white">{formatPts(myStats.earned)} pts</span>
+                {' '}vs Expected{' '}
+                <span className="font-extrabold text-white/85">{formatPts(myStats.expected)} pts</span>
+              </p>
+            )}
           </div>
 
           {summary.totalPendingPoints > 0 && (
@@ -207,16 +216,18 @@ export function BalanceView({ viewerId, store, onOpenSettings }: BalanceViewProp
                     }}
                     className="w-full px-3.5 py-3 text-left space-y-2"
                   >
-                    <div className="flex items-center justify-between text-sm">
-                      <div className="flex items-center gap-2 font-extrabold text-white">
-                        <span
-                          style={{ backgroundColor: mate.dotHex }}
-                          className="h-2.5 w-2.5 rounded-full"
-                        />
-                        <span>{displayPerson(row.id, viewerId)}</span>
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <div className="flex items-center gap-2 font-extrabold text-white min-w-0">
+                        <FlatmateAvatar id={row.id} size="xs" />
+                        <span className="truncate">{displayPerson(row.id, viewerId)}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-extrabold tabular-nums text-white">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-bold tabular-nums text-white/60">
+                          <span className="text-white">{formatPts(row.earned)}</span>
+                          {' / '}
+                          {formatPts(row.expected)} pts
+                        </span>
+                        <span className="w-10 text-right font-extrabold tabular-nums text-white">
                           {row.fairnessPct}%
                         </span>
                         <ChevronDown

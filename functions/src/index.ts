@@ -87,13 +87,24 @@ async function pushToFlatmate(
     tokens,
     notification: {title, body},
     data: {title, body, tag},
+    android: {
+      priority: "high",
+      notification: {
+        sound: "default",
+        channelId: "flatsync_alerts",
+      },
+    },
     webpush: {
+      headers: {Urgency: "high"},
       notification: {
         title,
         body,
         icon: "/pwa-icon.svg",
         badge: "/pwa-icon.svg",
         tag,
+        silent: false,
+        renotify: true,
+        vibrate: [200, 90, 220],
       },
       fcmOptions: {link: "/"},
     },
@@ -218,7 +229,7 @@ export const dailyChoreReminder = onSchedule(
 
       for (const chore of fixedChores) {
         if (chore.assignedTo !== mateId) continue;
-        if (chore.scheduledDate > todayKey) continue;
+        if (!chore.scheduledDate || chore.scheduledDate > todayKey) continue;
         const doneToday = chore.completedByDate?.[todayKey] ?? [];
         if (doneToday.length > 0) continue;
         dueTitles.push(chore.title);

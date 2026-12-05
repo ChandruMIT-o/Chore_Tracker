@@ -23,7 +23,7 @@ export function getDueTasksForFlatmate(
 
   for (const chore of store.fixedChores) {
     if (chore.assignedTo !== flatmateId) continue
-    if (chore.scheduledDate > todayKey) continue
+    if (!chore.scheduledDate || chore.scheduledDate > todayKey) continue
     if ((chore.completedByDate[todayKey]?.length ?? 0) > 0) continue
     due.push({
       id: chore.id,

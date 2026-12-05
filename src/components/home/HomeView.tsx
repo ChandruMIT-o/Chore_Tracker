@@ -4,6 +4,7 @@ import type { useChoreStore } from '../../state/useChoreStore'
 import type { FixedZone, FlatmateId } from '../../types/chores'
 import { AdhocSection } from './AdhocSection'
 import { DateStripHeader } from './DateStripHeader'
+import { DustbinSection } from './DustbinSection'
 import { FixedChoreSection } from './FixedChoreSection'
 import { KitchenSection } from './KitchenSection'
 
@@ -30,7 +31,8 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
     store.fixedChores.some(
       (c) =>
         c.zone === zone &&
-        (c.scheduledDate === key || (c.completedByDate[key]?.length ?? 0) > 0)
+        ((c.onDemand ? Boolean(c.scheduledDate) : c.scheduledDate === key) ||
+          (c.completedByDate[key]?.length ?? 0) > 0)
     )
   const adhocActiveOn = (key: string) => store.adhocTasks.some((t) => t.dateKey === key)
 
@@ -156,9 +158,8 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         }
       />
 
-      {/* Dustbins (Fixed rotation between all 3, every 4 days, postponable) */}
-      <FixedChoreSection
-        zone="garbage"
+      {/* Dustbins (On-demand turn rotation — mark full, 1-tap emptied = 5m) */}
+      <DustbinSection
         viewerId={viewerId}
         open={openSections.garbage}
         onToggleOpen={() =>
@@ -166,19 +167,19 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         }
         chores={garbageChores}
         selectedDateKey={selectedDateKey}
-        onAddChoreLogs={(choreId, people, mins) =>
-          store.addFixedChoreLogs(selectedDate, choreId, people, mins)
+        onMarkFull={(choreId) =>
+          store.flagOnDemandChore(choreId, selectedDateKey, viewerId)
         }
-        onUpdateChoreRecord={(choreId, recId, mins) =>
+        onClearFlag={(choreId) => store.clearOnDemandFlag(choreId)}
+        onMarkEmptied={(choreId, doneBy, mins) =>
+          store.addFixedChoreLogs(selectedDate, choreId, [doneBy], mins)
+        }
+        onUpdateRecord={(choreId, recId, mins) =>
           store.updateFixedChoreRecord(selectedDateKey, choreId, recId, mins)
         }
-        onRemoveChoreRecord={(choreId, recId) =>
+        onRemoveRecord={(choreId, recId) =>
           store.removeFixedChoreRecord(selectedDateKey, choreId, recId)
         }
-        onRequestPostpone={(choreId, toDate) =>
-          store.requestPostpone(choreId, viewerId, toDate)
-        }
-        onClearPostpone={(choreId) => store.clearPostponeRequest(choreId)}
       />
 
       {/* Adhoc one-off tasks planner */}

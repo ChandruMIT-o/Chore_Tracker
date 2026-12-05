@@ -51,6 +51,7 @@ export function reconcileChoreWithDayOffs(
   chore: FixedChore,
   dayOffs: DayOff[]
 ): FixedChore {
+  if (!chore.scheduledDate) return chore
   if (!isFlatmateAway(chore.assignedTo, chore.scheduledDate, dayOffs)) {
     return chore
   }
@@ -153,16 +154,28 @@ export async function triggerNativeNotification(
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.ready
       if (reg && 'showNotification' in reg) {
-        await reg.showNotification(title, {
+        const opts: NotificationOptions & {
+          vibrate?: number[]
+          renotify?: boolean
+        } = {
           body,
           icon: '/pwa-icon.svg',
           badge: '/pwa-icon.svg',
           tag: tag ?? `flatsync-${Date.now()}`,
-        })
+          silent: false,
+          renotify: true,
+          vibrate: [200, 90, 220],
+          data: { url: '/' },
+        }
+        await reg.showNotification(title, opts)
         return true
       }
     }
-    new Notification(title, { body, icon: '/pwa-icon.svg', tag })
+    const n = new Notification(title, { body, icon: '/pwa-icon.svg', tag, silent: false })
+    n.onclick = () => {
+      window.focus()
+      n.close()
+    }
     return true
   } catch {
     return false

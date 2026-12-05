@@ -113,7 +113,7 @@ export function ApprovalDrawer({ viewerId, items, onClose }: ApprovalDrawerProps
                         className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#22C55E] py-3 text-xs font-extrabold text-white shadow-xs"
                       >
                         <Check className="h-4 w-4 stroke-[2.8]" />
-                        <span>{item.kind === 'postpone' ? 'Allow Postpone' : 'Approve &amp; Lock'}</span>
+                        <span>{item.kind === 'postpone' ? 'Allow Postpone' : 'Approve & Lock'}</span>
                       </motion.button>
 
                       <motion.button

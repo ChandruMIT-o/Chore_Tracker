@@ -109,7 +109,7 @@ export function InlineEffortLogger({
                       : 'bg-white/8 text-white/75 border-white/10 active:bg-white/15'
                   )}
                 >
-                  <FlatmateAvatar id={id} size="xs" className="border-white/70" />
+                  <FlatmateAvatar id={id} size="xs" />
                   <span className="truncate">{label}</span>
                   {active && <Check className="h-3.5 w-3.5 shrink-0 stroke-[3]" />}
                 </button>

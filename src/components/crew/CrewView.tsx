@@ -34,6 +34,8 @@ import {
 import type { useChoreStore } from '../../state/useChoreStore'
 import type { FlatmateId, ReminderSettings } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
+import { FlatmatePicker } from '../ui/FlatmatePicker'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
 type ChoreStore = ReturnType<typeof useChoreStore>
@@ -427,161 +429,147 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
         </div>
 
         {/* Inline Day Off Creator */}
-        <AnimatePresence initial={false}>
-          {dayOffOpen && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={SPRINGS.collapse}
-              className="overflow-hidden"
-            >
-              <div className="rounded-[24px] bg-[#14141B] p-4 text-white space-y-3.5">
-                {/* Who */}
-                <div className="grid grid-cols-3 gap-1.5">
-                  {orderedMates.map((id) => {
-                    const mate = FLATMATES[id]
-                    const active = offWho === id
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          haptics.tick()
-                          setOffWho(id)
-                        }}
-                        className={cn(
-                          'rounded-2xl py-2.5 text-xs font-extrabold transition-all',
-                          active
-                            ? cn(mate.accentBg, mate.accentText, 'ring-2 ring-white/80')
-                            : 'bg-white/10 text-white/60'
-                        )}
-                      >
-                        {displayPerson(id, viewerId)}
-                      </button>
-                    )
-                  })}
-                </div>
+        <SmoothCollapse open={dayOffOpen}>
+          <div className="rounded-[26px] bg-[#14141B] p-4 text-white space-y-4 shadow-lg">
+            {/* 1. Who */}
+            <div className="space-y-2">
+              <span className="block px-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+                Who&apos;s away
+              </span>
+              <FlatmatePicker
+                mode="single"
+                options={orderedMates}
+                viewerId={viewerId}
+                selected={offWho}
+                onSelect={(id) => {
+                  if (id) setOffWho(id)
+                }}
+              />
+            </div>
 
-                {/* Quick date presets */}
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptics.tick()
-                      setOffStart(todayKey)
-                      setOffEnd(todayKey)
-                    }}
-                    className={cn(
-                      'rounded-full px-3 py-1.5 text-[11px] font-bold',
-                      offStart === todayKey && offEnd === todayKey
-                        ? 'bg-[#B8F34E] text-[#111116]'
-                        : 'bg-white/10 text-white/75'
-                    )}
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      haptics.tick()
-                      setOffStart(tomorrowKey)
-                      setOffEnd(tomorrowKey)
-                    }}
-                    className={cn(
-                      'rounded-full px-3 py-1.5 text-[11px] font-bold',
-                      offStart === tomorrowKey && offEnd === tomorrowKey
-                        ? 'bg-[#B8F34E] text-[#111116]'
-                        : 'bg-white/10 text-white/75'
-                    )}
-                  >
-                    Tomorrow
-                  </button>
-                  <button
-                    type="button"
-                    onClick={applyWeekendPreset}
-                    className="rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white/75 active:bg-white/20"
-                  >
-                    This Weekend
-                  </button>
-                </div>
+            {/* 2. Quick Date Presets + Custom Range */}
+            <div className="space-y-2">
+              <span className="block px-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+                Dates
+              </span>
 
-                {/* From -> To inputs */}
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-                      From
-                    </span>
-                    <input
-                      type="date"
-                      value={offStart}
-                      min={todayKey}
-                      onChange={(e) => {
-                        setOffStart(e.target.value)
-                        if (e.target.value > offEnd) setOffEnd(e.target.value)
-                      }}
-                      className="w-full rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white focus:outline-none"
-                    />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/50">
-                      To
-                    </span>
-                    <input
-                      type="date"
-                      value={offEnd}
-                      min={offStart}
-                      onChange={(e) => setOffEnd(e.target.value)}
-                      className="w-full rounded-xl bg-white/10 px-3 py-2 text-xs font-bold text-white focus:outline-none"
-                    />
-                  </label>
-                </div>
-
-                <input
-                  type="text"
-                  maxLength={36}
-                  placeholder="Optional note (e.g. Home visit)"
-                  value={offNote}
-                  onChange={(e) => setOffNote(e.target.value)}
-                  className="w-full rounded-2xl bg-white/10 px-3.5 py-2.5 text-xs font-bold text-white placeholder:text-white/40 focus:outline-none"
-                />
-
-                {/* Live Auto-Adjustment Preview */}
-                <div className="rounded-2xl bg-white/8 px-3 py-2.5 space-y-1">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#B8F34E]">
-                    {draftImpacts.length === 0
-                      ? 'No scheduled chores affected'
-                      : `${draftImpacts.length} chore${draftImpacts.length === 1 ? '' : 's'} will auto-adjust`}
-                  </div>
-                  {draftImpacts.map((imp) => (
-                    <div
-                      key={imp.choreId}
-                      className="text-[11px] font-semibold text-white/80"
-                    >
-                      {imp.choreTitle} →{' '}
-                      <span className="font-extrabold text-white">
-                        {displayPerson(imp.toAssignee, viewerId)}
-                      </span>
-                      {imp.toDate !== imp.fromDate && (
-                        <span> ({formatShortDate(imp.toDate)})</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                <motion.button
+              <div className="grid grid-cols-3 gap-2">
+                <button
                   type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRINGS.snappy}
-                  onClick={handleLockDayOff}
-                  className="w-full rounded-2xl bg-[#5E5CE6] py-3 text-sm font-extrabold text-white"
+                  onClick={() => {
+                    haptics.tick()
+                    setOffStart(todayKey)
+                    setOffEnd(todayKey)
+                  }}
+                  className={cn(
+                    'rounded-full py-2.5 text-xs font-extrabold transition-all active:scale-95 border',
+                    offStart === todayKey && offEnd === todayKey
+                      ? 'bg-[#B8F34E] text-[#111116] border-[#B8F34E]'
+                      : 'bg-white/8 text-white/75 border-white/10'
+                  )}
                 >
-                  Lock Day Off
-                </motion.button>
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.tick()
+                    setOffStart(tomorrowKey)
+                    setOffEnd(tomorrowKey)
+                  }}
+                  className={cn(
+                    'rounded-full py-2.5 text-xs font-extrabold transition-all active:scale-95 border',
+                    offStart === tomorrowKey && offEnd === tomorrowKey
+                      ? 'bg-[#B8F34E] text-[#111116] border-[#B8F34E]'
+                      : 'bg-white/8 text-white/75 border-white/10'
+                  )}
+                >
+                  Tomorrow
+                </button>
+                <button
+                  type="button"
+                  onClick={applyWeekendPreset}
+                  className="rounded-full border border-white/10 bg-white/8 py-2.5 text-xs font-extrabold text-white/75 transition-all active:scale-95 active:bg-white/15"
+                >
+                  Weekend
+                </button>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <label className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 space-y-0.5 block">
+                  <span className="block text-[9px] font-extrabold uppercase tracking-wider text-white/45">
+                    From
+                  </span>
+                  <input
+                    type="date"
+                    value={offStart}
+                    min={todayKey}
+                    style={{ colorScheme: 'dark' }}
+                    onChange={(e) => {
+                      setOffStart(e.target.value)
+                      if (e.target.value > offEnd) setOffEnd(e.target.value)
+                    }}
+                    className="w-full bg-transparent text-xs font-extrabold text-white focus:outline-none"
+                  />
+                </label>
+                <label className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 space-y-0.5 block">
+                  <span className="block text-[9px] font-extrabold uppercase tracking-wider text-white/45">
+                    To
+                  </span>
+                  <input
+                    type="date"
+                    value={offEnd}
+                    min={offStart}
+                    style={{ colorScheme: 'dark' }}
+                    onChange={(e) => setOffEnd(e.target.value)}
+                    className="w-full bg-transparent text-xs font-extrabold text-white focus:outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 3. Optional Note */}
+            <input
+              type="text"
+              maxLength={36}
+              placeholder="Optional note (e.g. Home visit)"
+              value={offNote}
+              onChange={(e) => setOffNote(e.target.value)}
+              className="w-full rounded-full border border-white/10 bg-white/8 px-4 py-2.5 text-xs font-bold text-white placeholder:text-white/40 focus:border-white/30 focus:outline-none"
+            />
+
+            {/* Live Auto-Adjustment Preview */}
+            <div className="rounded-2xl bg-white/6 px-3.5 py-2.5 space-y-1">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#B8F34E]">
+                {draftImpacts.length === 0
+                  ? 'No scheduled chores affected'
+                  : `${draftImpacts.length} chore${draftImpacts.length === 1 ? '' : 's'} will auto-adjust`}
+              </div>
+              {draftImpacts.map((imp) => (
+                <div
+                  key={imp.choreId}
+                  className="text-[11px] font-semibold text-white/80"
+                >
+                  {imp.choreTitle} →{' '}
+                  <span className="font-extrabold text-white">
+                    {displayPerson(imp.toAssignee, viewerId)}
+                  </span>
+                  {imp.toDate !== imp.fromDate && (
+                    <span> ({formatShortDate(imp.toDate)})</span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLockDayOff}
+              className="w-full rounded-full bg-[#5E5CE6] py-3.5 text-sm font-extrabold text-white shadow-md transition-transform active:scale-96"
+            >
+              Lock Day Off
+            </button>
+          </div>
+        </SmoothCollapse>
 
         {/* Active & Upcoming Day Offs */}
         {upcomingDayOffs.length === 0 ? (

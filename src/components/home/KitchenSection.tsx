@@ -10,15 +10,13 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import {
   ALL_THREE,
   DAILY_CLEANUP_DEFS,
-  FLATMATES,
   MEAL_OPTIONS,
   SESSION_TASK_DEFS,
-  displayPerson,
   formatDuration,
   formatEatersList,
 } from '../../data/initialChores'
@@ -33,8 +31,9 @@ import type {
   MealKind,
   SessionTaskKind,
 } from '../../types/chores'
-import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
+import { FlatmatePicker } from '../ui/FlatmatePicker'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
+import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
@@ -253,111 +252,85 @@ export function KitchenSection({
       )}
 
       {/* Inline "+ Add Cook Session" Builder */}
-      <AnimatePresence initial={false}>
-        {creatorOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={SPRINGS.collapse}
-            className="overflow-hidden"
-          >
-            <div className="rounded-[26px] bg-[#14141B] p-5 text-white space-y-4 shadow-lg">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-lg font-extrabold">New Cook Session</h3>
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptics.tick()
-                    setCreatorOpen(false)
-                  }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+      <SmoothCollapse open={creatorOpen}>
+        <div className="rounded-[26px] bg-[#14141B] p-5 text-white space-y-4 shadow-lg">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-lg font-extrabold">New Cook Session</h3>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.tick()
+                setCreatorOpen(false)
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-              {/* 1. Meal Selector (Clean Lucide Icons, Zero Emojis) */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  1. Which meal?
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {MEAL_OPTIONS.map((m) => {
-                    const active = selectedMeal === m.id
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          haptics.tick()
-                          setSelectedMeal(m.id)
-                        }}
-                        className={cn(
-                          'flex items-center justify-center gap-2 rounded-2xl py-3 text-xs font-extrabold transition-colors',
-                          active
-                            ? 'bg-white text-[#111116] shadow-xs'
-                            : 'bg-white/10 text-white/75'
-                        )}
-                      >
-                        <MealIcon meal={m.id} />
-                        <span>{m.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* 2. For Who & All? */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                    2. Cooking for whom?
-                  </span>
-                  <span className="rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-extrabold text-[#B8F34E]">
-                    {formatEatersList(selectedEaters, viewerId)}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5">
-                  {orderedMates.map((id) => {
-                    const active = selectedEaters.includes(id)
-                    const mate = FLATMATES[id]
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => toggleEater(id)}
-                        className={cn(
-                          'rounded-2xl py-3 text-xs font-extrabold transition-all',
-                          active
-                            ? cn(mate.accentBg, mate.accentText, 'ring-2 ring-white/85')
-                            : 'bg-white/10 text-white/55'
-                        )}
-                      >
-                        {displayPerson(id, viewerId)}
-                      </button>
-                    )
-                  })}
-                </div>
-                <p className="text-[11px] text-white/50">
-                  Governs dishwashing duty &amp; who approves tasks in this session.
-                </p>
-              </div>
-
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                transition={SPRINGS.snappy}
-                onClick={handleCreateSession}
-                className="w-full rounded-2xl bg-[#5E5CE6] py-3.5 text-sm font-extrabold text-white shadow-md"
-              >
-                Start {MEAL_OPTIONS.find((m) => m.id === selectedMeal)?.label} Session
-              </motion.button>
+          {/* 1. Meal Selector */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+              1. Which meal?
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {MEAL_OPTIONS.map((m) => {
+                const active = selectedMeal === m.id
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      haptics.tick()
+                      setSelectedMeal(m.id)
+                    }}
+                    className={cn(
+                      'flex items-center justify-center gap-2 rounded-full py-2.5 text-xs font-extrabold transition-all active:scale-95 border',
+                      active
+                        ? 'bg-white text-[#111116] border-white shadow-sm'
+                        : 'bg-white/8 text-white/75 border-white/10'
+                    )}
+                  >
+                    <MealIcon meal={m.id} />
+                    <span>{m.label}</span>
+                  </button>
+                )
+              })}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+
+          {/* 2. For Whom? */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+                2. Cooking for whom?
+              </span>
+              <span className="rounded-full bg-[#B8F34E]/20 px-2.5 py-0.5 text-[10px] font-extrabold text-[#B8F34E]">
+                {formatEatersList(selectedEaters, viewerId)}
+              </span>
+            </div>
+
+            <FlatmatePicker
+              mode="multi"
+              options={orderedMates}
+              viewerId={viewerId}
+              selected={selectedEaters}
+              onToggle={toggleEater}
+            />
+            <p className="text-[11px] text-white/50">
+              Governs dishwashing duty &amp; who approves tasks in this session.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCreateSession}
+            className="w-full rounded-full bg-[#5E5CE6] py-3.5 text-sm font-extrabold text-white shadow-md transition-transform active:scale-96"
+          >
+            Start {MEAL_OPTIONS.find((m) => m.id === selectedMeal)?.label} Session
+          </button>
+        </div>
+      </SmoothCollapse>
 
       {/* Active Cook Sessions Sub-sections */}
       <div className="space-y-3">

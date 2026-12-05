@@ -144,9 +144,22 @@ function hydrateChoreData(
   }
   const knownIds = new Set(parsed.fixedChores.map((c) => c.id))
   const missing = defaults.filter((c) => !knownIds.has(c.id))
+  const fixedChores = [...parsed.fixedChores, ...missing].map((c) => {
+    if (c.zone === 'garbage') {
+      return {
+        ...c,
+        onDemand: true,
+        defaultMinutes: c.defaultMinutes ?? 5,
+        cadenceDays: 0,
+        cadenceLabel: 'On demand • Turn rotation',
+        maxPostponeDays: undefined,
+      }
+    }
+    return c
+  })
   return {
     kitchenByDate: parsed.kitchenByDate,
-    fixedChores: [...parsed.fixedChores, ...missing],
+    fixedChores,
     fixedUndoSnapshots: parsed.fixedUndoSnapshots ?? {},
     adhocTasks: Array.isArray(parsed.adhocTasks) ? parsed.adhocTasks : [],
     scoringConfig: mergeScoringConfig(parsed.scoringConfig),
@@ -246,7 +259,10 @@ export function useChoreStore() {
             setSyncStatus('synced')
             setSyncError(null)
             remoteHydratedRef.current = true
-            void setDoc(ref, sanitizeForFirestore(latestDataRef.current)).catch((err) => {
+            void setDoc(
+              ref,
+              sanitizeForFirestore({ ...latestDataRef.current, claimedProfiles: {} })
+            ).catch((err) => {
               console.warn('[FlatSync] Initial Firestore seed failed:', err)
               setSyncStatus('offline')
               setSyncError(err?.code ?? 'Seed write failed')
@@ -648,7 +664,9 @@ export function useChoreStore() {
         const anchorIndex = pool.indexOf(anchor)
         const nextAssignee =
         anchorIndex >= 0 ? pool[(anchorIndex + 1) % pool.length] : pool[0]
-        const nextDue = toDateKey(addDays(selectedDate, chore.cadenceDays))
+        const nextDue = chore.onDemand
+          ? ''
+          : toDateKey(addDays(selectedDate, chore.cadenceDays))
 
         if (alreadyHadRecords) {
           return {
@@ -683,6 +701,70 @@ export function useChoreStore() {
         fixedUndoSnapshots: nextSnapshots,
       }
     })
+  }
+
+  /** Flags an on-demand chore (e.g. Dustbin) as full on `dateKey` for the current turn holder */
+  const flagOnDemandChore = (
+    choreId: string,
+    dateKey: string,
+    flaggedBy: FlatmateId
+  ) => {
+    setData((prev) => {
+      let assignedTarget: FlatmateId | null = null
+      let choreTitle = ''
+
+      const nextFixed = prev.fixedChores.map((chore) => {
+        if (chore.id !== choreId) return chore
+        choreTitle = chore.title
+        const flagged: FixedChore = {
+          ...chore,
+          scheduledDate: dateKey,
+        }
+        const reconciled = reconcileChoreWithDayOffs(flagged, prev.dayOffs)
+        assignedTarget = reconciled.assignedTo
+        return reconciled
+      })
+
+      // Also notify the turn holder if someone else flagged it full
+      let nextNotifications = prev.notifications
+      if (assignedTarget && assignedTarget !== flaggedBy) {
+        const item: AppNotification = {
+          id: makeId('ntf'),
+          from: flaggedBy,
+          to: assignedTarget,
+          title: `${choreTitle} is full`,
+          body: `It's your turn to empty ${choreTitle} today.`,
+          createdAt: new Date().toISOString(),
+          read: false,
+          kind: 'nudge',
+          taskTitle: choreTitle,
+        }
+        nextNotifications = [item, ...prev.notifications].slice(0, 60)
+        void callSendNudgePush({
+          from: flaggedBy,
+          to: assignedTarget,
+          title: item.title,
+          body: item.body,
+          taskTitle: choreTitle,
+        })
+      }
+
+      return {
+        ...prev,
+        fixedChores: nextFixed,
+        notifications: nextNotifications,
+      }
+    })
+  }
+
+  /** Clears a mistakenly flagged on-demand chore back to idle */
+  const clearOnDemandFlag = (choreId: string) => {
+    setData((prev) => ({
+      ...prev,
+      fixedChores: prev.fixedChores.map((chore) =>
+        chore.id === choreId ? { ...chore, scheduledDate: '' } : chore
+      ),
+    }))
   }
 
   const updateFixedChoreRecord = (
@@ -1472,6 +1554,8 @@ export function useChoreStore() {
     removeDailyCleanupRecord,
     toggleClosetManual,
     addFixedChoreLogs,
+    flagOnDemandChore,
+    clearOnDemandFlag,
     updateFixedChoreRecord,
     removeFixedChoreRecord,
     requestPostpone,

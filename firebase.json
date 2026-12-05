@@ -42,7 +42,7 @@
         ]
       },
       {
-        "source": "/@(sw.js|firebase-messaging-sw.js|manifest.webmanifest|index.html)",
+        "source": "/@(sw.js|sw-notification-click.js|firebase-messaging-sw.js|manifest.webmanifest|index.html)",
         "headers": [
           {
             "key": "Cache-Control",

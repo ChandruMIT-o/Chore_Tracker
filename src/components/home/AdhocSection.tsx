@@ -1,10 +1,9 @@
-import { CalendarClock, ListPlus, Plus, Sparkles, Trash2, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { CalendarClock, ListPlus, Plus, Trash2, X } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useMemo, useState } from 'react'
 import {
   ADHOC_SUGGESTIONS,
   ALL_THREE,
-  FLATMATES,
   addDays,
   displayPerson,
   formatShortDate,
@@ -16,8 +15,9 @@ import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { AdhocDifficulty, AdhocTask, FlatmateId } from '../../types/chores'
-import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
+import { FlatmatePicker } from '../ui/FlatmatePicker'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
+import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
@@ -166,169 +166,124 @@ export function AdhocSection({
         ))}
 
       {/* Inline creator */}
-      <AnimatePresence initial={false}>
-        {creatorOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={SPRINGS.collapse}
-            className="overflow-hidden"
-          >
-            <div className="rounded-[26px] bg-[#14141B] p-5 text-white space-y-4 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-display text-lg font-extrabold">New Adhoc Task</h3>
-                  <p className="text-[11px] font-semibold text-white/50">
-                    For {formatShortDate(selectedDateKey)}
-                  </p>
-                </div>
+      <SmoothCollapse open={creatorOpen}>
+        <div className="rounded-[26px] bg-[#14141B] p-5 text-white space-y-4 shadow-lg">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-display text-lg font-extrabold">New Adhoc Task</h3>
+              <p className="text-[11px] font-semibold text-white/50">
+                For {formatShortDate(selectedDateKey)}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => {
+                haptics.tick()
+                resetCreator()
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 1. What */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+              1. What needs doing?
+            </span>
+            <input
+              type="text"
+              maxLength={48}
+              placeholder="e.g. Grocery run"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleCreate()
+              }}
+              className="w-full rounded-full bg-white/10 px-4 py-3 text-sm font-bold text-white placeholder:text-white/40 focus:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/40"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {ADHOC_SUGGESTIONS.map((s) => (
                 <button
+                  key={s}
                   type="button"
-                  aria-label="Close"
                   onClick={() => {
                     haptics.tick()
-                    resetCreator()
+                    setTitleDraft(s)
                   }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80"
+                  className={cn(
+                    'rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
+                    titleDraft === s
+                      ? 'bg-white text-[#111116]'
+                      : 'bg-white/10 text-white/70 active:bg-white/18'
+                  )}
                 >
-                  <X className="h-4 w-4" />
+                  {s}
                 </button>
-              </div>
+              ))}
+            </div>
+          </div>
 
-              {/* 1. What */}
-              <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  1. What needs doing?
-                </span>
-                <input
-                  type="text"
-                  autoFocus
-                  maxLength={48}
-                  placeholder="e.g. Grocery run"
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCreate()
-                  }}
-                  className="w-full rounded-2xl bg-white/10 px-3.5 py-3 text-sm font-bold text-white placeholder:text-white/40 focus:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/40"
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {ADHOC_SUGGESTIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => {
-                        haptics.tick()
-                        setTitleDraft(s)
-                      }}
-                      className={cn(
-                        'rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
-                        titleDraft === s
-                          ? 'bg-white text-[#111116]'
-                          : 'bg-white/10 text-white/70 active:bg-white/18'
-                      )}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* 2. Who */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+              2. Who&apos;s on it?
+            </span>
+            <FlatmatePicker
+              mode="single"
+              options={orderedMates}
+              viewerId={viewerId}
+              selected={plannedFor}
+              onSelect={setPlannedFor}
+              includeAnyone
+            />
+          </div>
 
-              {/* 2. Who */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  2. Who&apos;s on it?
-                </span>
-                <div className="grid grid-cols-4 gap-1.5">
+          {/* 3. Friction / Difficulty */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/50">
+              3. Friction level
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {ADHOC_DIFFICULTY_OPTIONS.map((opt) => {
+                const active = difficulty === opt.id
+                return (
                   <button
+                    key={opt.id}
                     type="button"
                     onClick={() => {
                       haptics.tick()
-                      setPlannedFor(null)
+                      setDifficulty(opt.id)
                     }}
                     className={cn(
-                      'inline-flex items-center justify-center gap-1 rounded-2xl py-3 text-xs font-extrabold transition-all',
-                      plannedFor === null
-                        ? 'bg-[#B8F34E] text-[#111116] ring-2 ring-white/85'
-                        : 'bg-white/10 text-white/55'
+                      'rounded-full py-2.5 px-2 text-center text-xs font-extrabold transition-all active:scale-95 border',
+                      active
+                        ? 'bg-white text-[#111116] border-white shadow-sm'
+                        : 'bg-white/8 text-white/70 border-white/10'
                     )}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Anyone
+                    {opt.label}
                   </button>
-                  {orderedMates.map((id) => {
-                    const active = plannedFor === id
-                    const mate = FLATMATES[id]
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          haptics.tick()
-                          setPlannedFor(id)
-                        }}
-                        className={cn(
-                          'rounded-2xl py-3 text-xs font-extrabold transition-all',
-                          active
-                            ? cn(mate.accentBg, mate.accentText, 'ring-2 ring-white/85')
-                            : 'bg-white/10 text-white/55'
-                        )}
-                      >
-                        {displayPerson(id, viewerId)}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* 3. Friction / Difficulty */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  3. Friction level
-                </span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {ADHOC_DIFFICULTY_OPTIONS.map((opt) => {
-                    const active = difficulty === opt.id
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          haptics.tick()
-                          setDifficulty(opt.id)
-                        }}
-                        className={cn(
-                          'rounded-2xl py-2.5 px-2 text-center transition-all',
-                          active
-                            ? 'bg-white text-[#111116] ring-2 ring-[#B8F34E]'
-                            : 'bg-white/10 text-white/65'
-                        )}
-                      >
-                        <div className="text-xs font-extrabold">{opt.label}</div>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                transition={SPRINGS.snappy}
-                disabled={!titleValid}
-                onClick={handleCreate}
-                className={cn(
-                  'w-full rounded-2xl py-3.5 text-sm font-extrabold shadow-md transition-colors',
-                  titleValid ? 'bg-[#5E5CE6] text-white' : 'bg-white/10 text-white/35'
-                )}
-              >
-                Add to {formatShortDate(selectedDateKey)}
-              </motion.button>
+                )
+              })}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+
+          <button
+            type="button"
+            disabled={!titleValid}
+            onClick={handleCreate}
+            className={cn(
+              'w-full rounded-full py-3.5 text-sm font-extrabold shadow-md transition-all active:scale-96',
+              titleValid ? 'bg-[#5E5CE6] text-white' : 'bg-white/10 text-white/35'
+            )}
+          >
+            Add to {formatShortDate(selectedDateKey)}
+          </button>
+        </div>
+      </SmoothCollapse>
 
       {/* Tasks for the selected day */}
       {dayTasks.length > 0 && (

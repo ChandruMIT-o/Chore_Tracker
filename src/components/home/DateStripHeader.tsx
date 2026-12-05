@@ -1,11 +1,12 @@
-import { Calendar, ChevronLeft, ChevronRight, RotateCcw, UserCheck } from 'lucide-react'
+import { Calendar, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ALL_THREE, FLATMATES, toDateKey } from '../../data/initialChores'
+import { FLATMATES, toDateKey } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { FlatmateId } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 const MONTHS_SHORT = [
@@ -42,7 +43,6 @@ interface DateStripHeaderProps {
   today: Date
   onSelectDate: (date: Date) => void
   viewerId: FlatmateId
-  onChangeViewer: (id: FlatmateId) => void
 }
 
 export function DateStripHeader({
@@ -50,9 +50,8 @@ export function DateStripHeader({
   today,
   onSelectDate,
   viewerId,
-  onChangeViewer,
 }: DateStripHeaderProps) {
-  const [activePopover, setActivePopover] = useState<'month' | 'viewer' | null>(null)
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false)
   const [pickerYear, setPickerYear] = useState(selectedDate.getFullYear())
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const prevMonthRef = useRef<string>('')
@@ -101,7 +100,7 @@ export function DateStripHeader({
       const targetDay = Math.min(selectedDate.getDate(), maxDayInTarget)
       onSelectDate(new Date(pickerYear, monthIndex, targetDay))
     }
-    setActivePopover(null)
+    setMonthPickerOpen(false)
   }
 
   return (
@@ -136,30 +135,12 @@ export function DateStripHeader({
           )}
         </div>
 
-        {/* Right Controls: Active User ("Me") Chip + Calendar Month Selector */}
+        {/* Right Controls: Signed-in Profile Chip (read-only) + Calendar Month Selector */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.93 }}
-            transition={SPRINGS.snappy}
-            onClick={() => {
-              haptics.tick()
-              setActivePopover((prev) => (prev === 'viewer' ? null : 'viewer'))
-            }}
-            className={cn(
-              'flex h-11 items-center gap-1.5 rounded-2xl px-3 text-xs font-extrabold transition-colors border',
-              activePopover === 'viewer'
-                ? 'bg-[#14141B] text-white border-[#14141B]'
-                : 'bg-[#F5F4FA] text-[#111116] border-transparent'
-            )}
-            title="Switch whose screen this is"
-          >
-            <span
-              style={{ backgroundColor: viewer.dotHex }}
-              className="h-2.5 w-2.5 rounded-full"
-            />
+          <div className="flex h-11 items-center gap-2 rounded-2xl bg-[#F5F4FA] pl-2 pr-3 text-xs font-extrabold text-[#111116]">
+            <FlatmateAvatar id={viewerId} size="xs" />
             <span>{viewer.name}</span>
-          </motion.button>
+          </div>
 
           <motion.button
             type="button"
@@ -168,12 +149,12 @@ export function DateStripHeader({
             onClick={() => {
               haptics.tap()
               setPickerYear(viewYear)
-              setActivePopover((prev) => (prev === 'month' ? null : 'month'))
+              setMonthPickerOpen((prev) => !prev)
             }}
             aria-label="Select Month"
             className={cn(
               'flex h-11 items-center gap-1.5 rounded-2xl px-3.5 text-xs font-extrabold transition-colors border',
-              activePopover === 'month'
+              monthPickerOpen
                 ? 'bg-[#14141B] text-white border-[#14141B]'
                 : 'bg-[#ECEBFF] text-[#111116] border-white'
             )}
@@ -234,16 +215,16 @@ export function DateStripHeader({
         })}
       </div>
 
-      {/* Snappy Popover: Either Viewer ("Me") Selector or Month Calendar */}
+      {/* Snappy Month Calendar Popover */}
       <AnimatePresence>
-        {activePopover && (
+        {monthPickerOpen && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.1 }}
-              onClick={() => setActivePopover(null)}
+              onClick={() => setMonthPickerOpen(false)}
               className="fixed inset-0 z-30 bg-[#111116]/20"
             />
             <motion.div
@@ -253,101 +234,63 @@ export function DateStripHeader({
               transition={SPRINGS.collapse}
               className="absolute inset-x-2 top-[calc(100%+6px)] z-40 rounded-[28px] bg-[#14141B] p-5 text-white shadow-2xl border border-white/12 will-change-transform"
             >
-              {activePopover === 'viewer' ? (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-white/55">
-                    <UserCheck className="h-4 w-4 text-[#B8F34E]" />
-                    <span>Whose phone is this? (Shown as &ldquo;Me&rdquo;)</span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {ALL_THREE.map((id) => {
-                      const mate = FLATMATES[id]
-                      const isCurrent = id === viewerId
-                      return (
-                        <motion.button
-                          key={id}
-                          type="button"
-                          whileTap={{ scale: 0.94 }}
-                          transition={SPRINGS.snappy}
-                          onClick={() => {
-                            haptics.tap()
-                            onChangeViewer(id)
-                            setActivePopover(null)
-                          }}
-                          className={cn(
-                            'rounded-2xl py-3.5 text-sm font-extrabold transition-all',
-                            isCurrent
-                              ? cn(mate.accentBg, mate.accentText, 'ring-2 ring-white')
-                              : 'bg-white/10 text-white/80'
-                          )}
-                        >
-                          {mate.name}
-                        </motion.button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Year Stepper */}
-                  <div className="mb-3.5 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptics.tick()
-                        setPickerYear((y) => y - 1)
-                      }}
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 active:scale-90"
-                      aria-label="Previous year"
-                    >
-                      <ChevronLeft className="h-5 w-5" />
-                    </button>
-                    <span className="font-display text-lg font-extrabold tracking-tight">
-                      {pickerYear}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        haptics.tick()
-                        setPickerYear((y) => y + 1)
-                      }}
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 active:scale-90"
-                      aria-label="Next year"
-                    >
-                      <ChevronRight className="h-5 w-5" />
-                    </button>
-                  </div>
+              {/* Year Stepper */}
+              <div className="mb-3.5 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.tick()
+                    setPickerYear((y) => y - 1)
+                  }}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 active:scale-90"
+                  aria-label="Previous year"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <span className="font-display text-lg font-extrabold tracking-tight">
+                  {pickerYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.tick()
+                    setPickerYear((y) => y + 1)
+                  }}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 active:scale-90"
+                  aria-label="Next year"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </div>
 
-                  {/* 12-Month Grid */}
-                  <div className="grid grid-cols-4 gap-2">
-                    {MONTHS_SHORT.map((label, idx) => {
-                      const isActiveMonth = idx === viewMonth && pickerYear === viewYear
-                      const isRealCurrentMonth =
-                        idx === today.getMonth() && pickerYear === today.getFullYear()
+              {/* 12-Month Grid */}
+              <div className="grid grid-cols-4 gap-2">
+                {MONTHS_SHORT.map((label, idx) => {
+                  const isActiveMonth = idx === viewMonth && pickerYear === viewYear
+                  const isRealCurrentMonth =
+                    idx === today.getMonth() && pickerYear === today.getFullYear()
 
-                      return (
-                        <motion.button
-                          key={label}
-                          type="button"
-                          whileTap={{ scale: 0.93 }}
-                          transition={SPRINGS.snappy}
-                          onClick={() => handleSelectMonth(idx)}
-                          className={cn(
-                            'rounded-2xl py-3 text-sm font-extrabold transition-colors',
-                            isActiveMonth
-                              ? 'bg-white text-[#111116] shadow-sm'
-                              : isRealCurrentMonth
-                                ? 'bg-[#5E5CE6]/35 text-white ring-1 ring-[#5E5CE6]'
-                                : 'bg-white/8 text-white/80'
-                          )}
-                        >
-                          {label}
-                        </motion.button>
-                      )
-                    })}
-                  </div>
-                </>
-              )}
+                  return (
+                    <motion.button
+                      key={label}
+                      type="button"
+                      whileTap={{ scale: 0.93 }}
+                      transition={SPRINGS.snappy}
+                      onClick={() => handleSelectMonth(idx)}
+                      className={cn(
+                        'rounded-2xl py-3 text-sm font-extrabold transition-colors',
+                        isActiveMonth
+                          ? 'bg-white text-[#111116] shadow-sm'
+                          : isRealCurrentMonth
+                            ? 'bg-[#5E5CE6]/35 text-white ring-1 ring-[#5E5CE6]'
+                            : 'bg-white/8 text-white/80'
+                      )}
+                    >
+                      {label}
+                    </motion.button>
+                  )
+                })}
+              </div>
             </motion.div>
           </>
         )}

@@ -12,7 +12,9 @@ import {
 import { motion } from 'motion/react'
 import { useState } from 'react'
 import {
+  ALL_THREE,
   DAILY_CLEANUP_DEFS,
+  FLATMATES,
   SESSION_TASK_DEFS,
 } from '../../data/initialChores'
 import {
@@ -32,6 +34,7 @@ import type {
   FlatmateId,
   TaskScoreRule,
 } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
 type ChoreStore = ReturnType<typeof useChoreStore>
@@ -246,7 +249,7 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
             <Lock className="h-5 w-5 shrink-0 text-[#D97706]" />
             <div className="text-xs font-semibold leading-snug">
               <span className="font-extrabold">View Only:</span> Only Chandru can edit points and
-              friction multipliers. Switch to Chandru on Home to unlock.
+              friction multipliers.
             </div>
           </div>
         )}
@@ -556,7 +559,57 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
         </div>
       </SurfaceCard>
 
-      {/* 5. Danger Zone (Chandru only) */}
+      {/* 5. Claimed Devices (Chandru admin recovery) */}
+      {isAdmin && (
+        <SurfaceCard className="p-4 space-y-3">
+          <div>
+            <div className="text-sm font-extrabold text-[#111116]">Claimed Profiles</div>
+            <div className="text-[11px] font-semibold text-[#646373]">
+              Release a slot only if someone switches phones or clears browser data.
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {ALL_THREE.map((id) => {
+              const claim = store.claimedProfiles[id]
+              const isSelf = id === viewerId
+              return (
+                <div
+                  key={id}
+                  className="flex items-center justify-between gap-2 rounded-[20px] bg-[#F5F4FA] px-3 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FlatmateAvatar id={id} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-[#111116]">
+                        {FLATMATES[id].name}
+                      </div>
+                      <div className="text-[11px] font-semibold text-[#646373]">
+                        {claim ? (isSelf ? 'Locked to this device' : 'Claimed') : 'Unclaimed'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {claim && !isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        haptics.tick()
+                        store.releaseProfileClaim(viewerId, id)
+                      }}
+                      className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#B91C1C] active:bg-[#FEE2E2]"
+                    >
+                      Release
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </SurfaceCard>
+      )}
+
+      {/* 6. Danger Zone (Chandru only) */}
       {isAdmin && (
         <SurfaceCard className="p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">

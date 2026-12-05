@@ -11,11 +11,10 @@ type ChoreStore = ReturnType<typeof useChoreStore>
 
 interface HomeViewProps {
   viewerId: FlatmateId
-  onChangeViewer: (id: FlatmateId) => void
   store: ChoreStore
 }
 
-export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
+export function HomeView({ viewerId, store }: HomeViewProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date())
   const selectedDateKey = toDateKey(selectedDate)
 
@@ -61,13 +60,12 @@ export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
 
   return (
     <div className="space-y-2">
-      {/* Top: Swipeable Month Date Strip + Active User ("Me") + Right Calendar */}
+      {/* Top: Swipeable Month Date Strip + Signed-in Profile + Right Calendar */}
       <DateStripHeader
         selectedDate={selectedDate}
         today={store.today}
         onSelectDate={handleSelectDate}
         viewerId={viewerId}
-        onChangeViewer={onChangeViewer}
       />
 
       {/* Dynamic Kitchen Section */}

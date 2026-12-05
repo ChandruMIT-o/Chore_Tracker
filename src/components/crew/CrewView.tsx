@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ALL_THREE,
   FLATMATES,
@@ -23,6 +23,7 @@ import {
 import { SPRINGS } from '../../design-system/tokens'
 import { getDueTasksForFlatmate } from '../../hooks/useTaskReminders'
 import { cn } from '../../lib/cn'
+import { hasVapidKey, registerDevicePushToken } from '../../lib/fcm'
 import { haptics } from '../../lib/haptics'
 import {
   getActiveDayOff,
@@ -32,6 +33,7 @@ import {
 } from '../../lib/scheduleAdjust'
 import type { useChoreStore } from '../../state/useChoreStore'
 import type { FlatmateId, ReminderSettings } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
 type ChoreStore = ReturnType<typeof useChoreStore>
@@ -81,6 +83,19 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
     () => getNotificationSupport().permission
   )
   const notifSupport = getNotificationSupport()
+  const [pushRegistered, setPushRegistered] = useState(false)
+
+  // Auto-register this phone's FCM token whenever permission is already granted
+  useEffect(() => {
+    if (notifPerm !== 'granted' || !hasVapidKey()) return
+    let active = true
+    void registerDevicePushToken(viewerId).then((res) => {
+      if (active && res.ok) setPushRegistered(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [viewerId, notifPerm])
 
   const orderedMates = useMemo(
     () => [viewerId, ...ALL_THREE.filter((id) => id !== viewerId)],
@@ -113,6 +128,8 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
       setNotifPerm(result)
       if (result === 'granted') {
         haptics.pop()
+        const reg = await registerDevicePushToken(viewerId)
+        if (reg.ok) setPushRegistered(true)
         void triggerNativeNotification(
           'FlatSync Alerts Enabled',
           'You will now receive task reminders & flatmate nudges.'
@@ -210,7 +227,6 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
 
         <div className="space-y-2">
           {orderedMates.map((mateId) => {
-            const mate = FLATMATES[mateId]
             const activeOff = getActiveDayOff(mateId, todayKey, store.dayOffs)
             const dueTasks = getDueTasksForFlatmate(mateId, store)
             const isNudging = nudgeTarget === mateId
@@ -226,15 +242,7 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
               >
                 <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={cn(
-                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-sm font-extrabold',
-                        mate.accentBg,
-                        mate.accentText
-                      )}
-                    >
-                      {mate.short}
-                    </div>
+                    <FlatmateAvatar id={mateId} size="md" />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="text-sm font-extrabold text-white">
@@ -708,7 +716,11 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <span className="text-[11px] font-semibold text-[#646373]">
                       {notifPerm === 'granted'
-                        ? 'Phone push alerts enabled'
+                        ? pushRegistered
+                          ? 'Background phone push active'
+                          : hasVapidKey()
+                            ? 'Phone notifications enabled'
+                            : 'Phone alerts on (add VAPID key for closed-app push)'
                         : notifSupport.supported && notifSupport.secureContext
                           ? 'Enable phone push notifications'
                           : 'In-app mobile banners active'}

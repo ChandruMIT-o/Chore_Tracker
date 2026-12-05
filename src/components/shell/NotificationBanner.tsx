@@ -6,6 +6,7 @@ import { SPRINGS } from '../../design-system/tokens'
 import { haptics } from '../../lib/haptics'
 import { triggerNativeNotification } from '../../lib/scheduleAdjust'
 import type { AppNotification } from '../../types/chores'
+import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 
 interface NotificationBannerProps {
   notification: AppNotification | null
@@ -65,16 +66,13 @@ export function NotificationBanner({
               }}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
-              <span
-                style={sender ? { backgroundColor: sender.dotHex } : undefined}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#B8F34E] text-[#111116]"
-              >
-                {sender ? (
-                  <span className="text-xs font-extrabold text-white">{sender.short}</span>
-                ) : (
+              {sender && notification && notification.from !== 'system' ? (
+                <FlatmateAvatar id={notification.from} size="sm" />
+              ) : (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#B8F34E] text-[#111116]">
                   <BellRing className="h-4 w-4 stroke-[2.5]" />
-                )}
-              </span>
+                </span>
+              )}
 
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xs font-extrabold text-[#B8F34E]">

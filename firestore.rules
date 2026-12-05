@@ -1,9 +1,139 @@
-rules_version='2'
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: flats
+// Document ID: "main" (single shared document for the 3-flatmate household)
+// Fields:
+//   - kitchenByDate: map (required) - dateKey -> DailyKitchenState
+//   - fixedChores: list (required, max 30 items) - array of FixedChore objects
+//   - fixedUndoSnapshots: map (required) - undo snapshot map
+//   - adhocTasks: list (required, max 300 items) - array of AdhocTask objects
+//   - scoringConfig: map (required) - points & friction configuration
+//   - dayOffs: list (required, max 100 items) - array of DayOff objects
+//   - notifications: list (required, max 60 items) - array of AppNotification objects
+//   - reminderSettings: map (required) - { enabled: bool, time: string }
+//   - claimedProfiles: map (required) - flatmateId -> { uid: string, claimedAt: string }
+//   - updatedAt: string (required, max 64 chars) - ISO timestamp
+//
+// Collection: fcmTokens
+// Document ID: flatmateId ("chandru" | "somil" | "mandar")
+// Fields:
+//   - flatmateId: string (required, matches doc ID)
+//   - tokens: list (required, max 10 device tokens per flatmate)
+//   - updatedAt: string (required, max 64 chars) - ISO timestamp
+//
+// ===============================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidFlatmateId(id) {
+      return id in ['chandru', 'somil', 'mandar'];
+    }
+
+    function hasOnlyAllowedFields(allowed) {
+      return request.resource.data.keys().hasOnly(allowed);
+    }
+
+    function isValidFlatState() {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+          'kitchenByDate',
+          'fixedChores',
+          'fixedUndoSnapshots',
+          'adhocTasks',
+          'scoringConfig',
+          'dayOffs',
+          'notifications',
+          'reminderSettings',
+          'claimedProfiles',
+          'updatedAt'
+        ])
+        && data.kitchenByDate is map
+        && data.fixedChores is list && data.fixedChores.size() <= 30
+        && data.fixedUndoSnapshots is map
+        && data.adhocTasks is list && data.adhocTasks.size() <= 300
+        && data.scoringConfig is map
+        && data.dayOffs is list && data.dayOffs.size() <= 100
+        && data.notifications is list && data.notifications.size() <= 60
+        && data.reminderSettings is map
+        && data.reminderSettings.enabled is bool
+        && data.reminderSettings.time in ['09:00', '13:00', '19:00']
+        && data.claimedProfiles is map
+        && data.claimedProfiles.keys().hasOnly(['chandru', 'somil', 'mandar'])
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isAdminUid() {
+      return 'claimedProfiles' in resource.data
+        && 'chandru' in resource.data.claimedProfiles
+        && resource.data.claimedProfiles.chandru.uid == request.auth.uid;
+    }
+
+    // Prevent another device from overwriting or deleting an already-claimed profile
+    // (Chandru's claimed device can release a slot for phone-switch recovery)
+    function preservesClaim(mate) {
+      let hadClaims = 'claimedProfiles' in resource.data;
+      let wasClaimed = hadClaims && (mate in resource.data.claimedProfiles);
+      let stillClaimed = mate in request.resource.data.claimedProfiles;
+      return !wasClaimed
+        || resource.data.claimedProfiles[mate].uid == request.auth.uid
+        || isAdminUid()
+        || (stillClaimed
+            && request.resource.data.claimedProfiles[mate].uid == resource.data.claimedProfiles[mate].uid);
+    }
+
+    function preservesAllClaims() {
+      return preservesClaim('chandru')
+        && preservesClaim('somil')
+        && preservesClaim('mandar');
+    }
+
+    function isValidFcmTokenDoc(flatmateId) {
+      let data = request.resource.data;
+      return isValidFlatmateId(flatmateId)
+        && hasOnlyAllowedFields(['flatmateId', 'tokens', 'updatedAt'])
+        && data.flatmateId == flatmateId
+        && data.tokens is list && data.tokens.size() <= 10
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    // ===============================================================
+    // FlatSync Collections
+    // ===============================================================
+
+    match /flats/{flatId} {
+      allow read: if isAuthenticated() && flatId == 'main';
+      allow create: if isAuthenticated()
+        && flatId == 'main'
+        && isValidFlatState();
+      allow update: if isAuthenticated()
+        && flatId == 'main'
+        && isValidFlatState()
+        && preservesAllClaims();
+      allow delete: if false;
+    }
+
+    match /fcmTokens/{flatmateId} {
+      allow read: if isAuthenticated() && isValidFlatmateId(flatmateId);
+      allow create, update: if isAuthenticated() && isValidFcmTokenDoc(flatmateId);
+      allow delete: if false;
+    }
+
+    // Preserved legacy read rules from project template
     match /users/{uid} {
-      allow read: if request.auth != null && (
+      allow read: if isAuthenticated() && (
         request.auth.uid == uid ||
         request.auth.token.role == 'admin'
       );
@@ -11,10 +141,11 @@ service cloud.firestore {
     }
 
     match /leaderboard/{uid} {
-      allow read: if request.auth != null;
+      allow read: if isAuthenticated();
       allow write: if false;
     }
 
+    // Default deny everything else
     match /{document=**} {
       allow read, write: if false;
     }

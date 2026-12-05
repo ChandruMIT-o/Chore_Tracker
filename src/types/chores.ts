@@ -4,6 +4,7 @@ export interface Flatmate {
   id: FlatmateId
   name: string
   short: string
+  avatarUrl: string
   isAdmin: boolean
   accentBg: string
   accentText: string
@@ -11,6 +12,13 @@ export interface Flatmate {
   dotHex: string
   auraTone: 'iris' | 'orchid' | 'apricot'
 }
+
+export interface ProfileClaim {
+  uid: string
+  claimedAt: string
+}
+
+export type ClaimedProfilesMap = Partial<Record<FlatmateId, ProfileClaim>>
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected'
 

@@ -35,6 +35,20 @@ Make sure your PC and mobile device are connected to the **same Wi-Fi network**.
 
 > **Troubleshooting (Windows Firewall):** If your phone cannot reach the page, make sure your Wi-Fi network profile in Windows is set to **Private** (not Public), or allow Node.js / port `5173` through Windows Defender Firewall.
 
+## Deploying to Firebase (Hosting, Firestore & Functions)
+
+1. *(One-time, in Firebase Console for `crypto-quest-01`)*:
+   - Enable **Authentication → Sign-in method → Anonymous** (silent zero-login auth for Firestore rules).
+   - *(Optional, for closed-app Android background push)*: copy your Web Push **VAPID key** from **Project Settings → Cloud Messaging → Web Push certificates** into `.env.local` as `VITE_FIREBASE_VAPID_KEY=<key>`.
+
+2. **Build & deploy everything:**
+   ```powershell
+   npm run build
+   firebase deploy --only hosting,firestore:rules,functions
+   ```
+
+3. **Install on Android / iOS:** Open `https://crypto-quest-01.web.app` in Chrome (Android) → `⋮` → **Install app** (or Safari Share → **Add to Home Screen** on iOS).
+
 ---
 
 # React + TypeScript + Vite

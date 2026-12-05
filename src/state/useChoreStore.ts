@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DAILY_CLEANUP_DEFS,
   MEAL_OPTIONS,
@@ -14,6 +15,8 @@ import {
   DEFAULT_SCORING_CONFIG,
   mergeScoringConfig,
 } from '../data/scoringConfig'
+import { callSendNudgePush } from '../lib/fcm'
+import { db, ensureSignedIn } from '../lib/firebase'
 import {
   isFlatmateAway,
   reconcileChoreWithDayOffs,
@@ -22,6 +25,7 @@ import type {
   AdhocDifficulty,
   AdhocTask,
   AppNotification,
+  ClaimedProfilesMap,
   CookSession,
   DailyCleanupKind,
   DailyKitchenState,
@@ -39,6 +43,11 @@ import type {
 
 const STORAGE_KEY = 'flatsync_chore_store_v5'
 const LEGACY_STORAGE_KEYS = ['flatsync_chore_store_v4']
+const FLAT_DOC_COLLECTION = 'flats'
+const FLAT_DOC_ID = 'main'
+const WRITE_DEBOUNCE_MS = 350
+
+export type SyncStatus = 'connecting' | 'synced' | 'offline'
 
 const ZONE_LABELS: Record<FixedZone, string> = {
   hall: 'Hall Chore',
@@ -61,6 +70,7 @@ interface StoredChoreData {
   dayOffs: DayOff[]
   notifications: AppNotification[]
   reminderSettings: ReminderSettings
+  claimedProfiles: ClaimedProfilesMap
 }
 
 const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
@@ -125,6 +135,31 @@ function mergeContributors(
   return base
 }
 
+function hydrateChoreData(
+  parsed: Partial<StoredChoreData> | null | undefined,
+  defaults: FixedChore[]
+): StoredChoreData | null {
+  if (!parsed || !Array.isArray(parsed.fixedChores) || !parsed.kitchenByDate) {
+    return null
+  }
+  const knownIds = new Set(parsed.fixedChores.map((c) => c.id))
+  const missing = defaults.filter((c) => !knownIds.has(c.id))
+  return {
+    kitchenByDate: parsed.kitchenByDate,
+    fixedChores: [...parsed.fixedChores, ...missing],
+    fixedUndoSnapshots: parsed.fixedUndoSnapshots ?? {},
+    adhocTasks: Array.isArray(parsed.adhocTasks) ? parsed.adhocTasks : [],
+    scoringConfig: mergeScoringConfig(parsed.scoringConfig),
+    dayOffs: Array.isArray(parsed.dayOffs) ? parsed.dayOffs : [],
+    notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+    reminderSettings: parsed.reminderSettings ?? DEFAULT_REMINDER_SETTINGS,
+    claimedProfiles:
+      parsed.claimedProfiles && typeof parsed.claimedProfiles === 'object'
+        ? parsed.claimedProfiles
+        : {},
+  }
+}
+
 function loadInitialData(today: Date): StoredChoreData {
   const defaults = createInitialFixedChores(today)
   try {
@@ -133,22 +168,11 @@ function loadInitialData(today: Date): StoredChoreData {
     }
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const parsed = JSON.parse(raw) as Partial<StoredChoreData>
-      if (parsed && Array.isArray(parsed.fixedChores) && parsed.kitchenByDate) {
-        // Merge in any default chores added after this data was first saved
-        const knownIds = new Set(parsed.fixedChores.map((c) => c.id))
-        const missing = defaults.filter((c) => !knownIds.has(c.id))
-        return {
-          kitchenByDate: parsed.kitchenByDate,
-          fixedChores: [...parsed.fixedChores, ...missing],
-          fixedUndoSnapshots: parsed.fixedUndoSnapshots ?? {},
-          adhocTasks: Array.isArray(parsed.adhocTasks) ? parsed.adhocTasks : [],
-          scoringConfig: mergeScoringConfig(parsed.scoringConfig),
-          dayOffs: Array.isArray(parsed.dayOffs) ? parsed.dayOffs : [],
-          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-          reminderSettings: parsed.reminderSettings ?? DEFAULT_REMINDER_SETTINGS,
-        }
-      }
+      const hydrated = hydrateChoreData(
+        JSON.parse(raw) as Partial<StoredChoreData>,
+        defaults
+      )
+      if (hydrated) return hydrated
     }
   } catch {
     // ignore storage errors
@@ -163,19 +187,125 @@ function loadInitialData(today: Date): StoredChoreData {
     dayOffs: [],
     notifications: [],
     reminderSettings: DEFAULT_REMINDER_SETTINGS,
+    claimedProfiles: {},
+  }
+}
+
+/** Strips undefined keys so Firestore accepts every nested record cleanly */
+function sanitizeForFirestore(payload: StoredChoreData): Record<string, unknown> {
+  return {
+    ...(JSON.parse(JSON.stringify(payload)) as Record<string, unknown>),
+    updatedAt: new Date().toISOString(),
   }
 }
 
 export function useChoreStore() {
   const today = useMemo(() => new Date(), [])
   const [data, setData] = useState<StoredChoreData>(() => loadInitialData(new Date()))
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
+  const [authUid, setAuthUid] = useState<string | null>(null)
+  const [authReady, setAuthReady] = useState(false)
+  const remoteHydratedRef = useRef(false)
+  const skipNextRemoteWriteRef = useRef(false)
+  const writeTimerRef = useRef<number | null>(null)
+  const latestDataRef = useRef<StoredChoreData>(data)
 
+  useEffect(() => {
+    latestDataRef.current = data
+  }, [data])
+
+  // Real-time single-document Firestore sync (`flats/main`) — 1 read per open, 1 listener total
+  useEffect(() => {
+    let unsubscribe: (() => void) | null = null
+    let cancelled = false
+
+    const connect = async () => {
+      const user = await ensureSignedIn()
+      if (cancelled) return
+      if (!user) {
+        setSyncStatus('offline')
+        setAuthReady(true)
+        return
+      }
+      setAuthUid(user.uid)
+
+      const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
+      unsubscribe = onSnapshot(
+        ref,
+        (snap) => {
+          if (cancelled) return
+          setSyncStatus('synced')
+          setAuthReady(true)
+
+          if (!snap.exists()) {
+            // Seed brand-new Firestore document once
+            remoteHydratedRef.current = true
+            void setDoc(ref, sanitizeForFirestore(latestDataRef.current)).catch((err) => {
+              console.warn('[FlatSync] Initial Firestore seed failed:', err)
+            })
+            return
+          }
+
+          // Ignore our own pending local echo
+          if (snap.metadata.hasPendingWrites) {
+            remoteHydratedRef.current = true
+            return
+          }
+
+          const remote = hydrateChoreData(
+            snap.data() as Partial<StoredChoreData>,
+            createInitialFixedChores(today)
+          )
+          remoteHydratedRef.current = true
+          if (remote) {
+            skipNextRemoteWriteRef.current = true
+            setData(remote)
+          }
+        },
+        (err) => {
+          console.warn('[FlatSync] Firestore listener offline:', err?.code ?? err)
+          if (!cancelled) {
+            setSyncStatus('offline')
+            setAuthReady(true)
+          }
+        }
+      )
+    }
+
+    void connect()
+
+    return () => {
+      cancelled = true
+      if (unsubscribe) unsubscribe()
+      if (writeTimerRef.current !== null) {
+        window.clearTimeout(writeTimerRef.current)
+      }
+    }
+  }, [today])
+
+  // Local mirror + debounced single-doc Firestore write (coalesces rapid edits into 1 write)
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
     } catch {
       // ignore storage quota errors
     }
+
+    if (skipNextRemoteWriteRef.current) {
+      skipNextRemoteWriteRef.current = false
+      return
+    }
+    if (!remoteHydratedRef.current) return
+
+    if (writeTimerRef.current !== null) {
+      window.clearTimeout(writeTimerRef.current)
+    }
+    writeTimerRef.current = window.setTimeout(() => {
+      const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
+      void setDoc(ref, sanitizeForFirestore(data)).catch((err) => {
+        console.warn('[FlatSync] Firestore write failed:', err)
+      })
+    }, WRITE_DEBOUNCE_MS)
   }, [data])
 
   const getKitchenDay = (dateKey: string): DailyKitchenState =>
@@ -830,7 +960,99 @@ export function useChoreStore() {
       dayOffs: [],
       notifications: [],
       reminderSettings: prev.reminderSettings,
+      claimedProfiles: prev.claimedProfiles,
     }))
+  }
+
+  // ---------- One-Time Profile Claiming ----------
+
+  const claimProfile = async (
+    targetId: FlatmateId
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const nowIso = new Date().toISOString()
+
+    // If online with Firebase Auth, claim atomically via Firestore transaction
+    if (authUid && syncStatus === 'synced') {
+      const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(ref)
+          const currentDoc = snap.exists()
+            ? (snap.data() as Partial<StoredChoreData>)
+            : latestDataRef.current
+          const existingClaims: ClaimedProfilesMap = {
+            ...(currentDoc.claimedProfiles ?? {}),
+          }
+          const existing = existingClaims[targetId]
+          if (existing && existing.uid !== authUid) {
+            throw new Error('ALREADY_CLAIMED')
+          }
+
+          const nextClaims: ClaimedProfilesMap = {
+            ...existingClaims,
+            [targetId]: { uid: authUid, claimedAt: nowIso },
+          }
+
+          if (snap.exists()) {
+            tx.update(ref, {
+              claimedProfiles: nextClaims,
+              updatedAt: nowIso,
+            })
+          } else {
+            tx.set(
+              ref,
+              sanitizeForFirestore({
+                ...latestDataRef.current,
+                claimedProfiles: nextClaims,
+              })
+            )
+          }
+        })
+
+        setData((prev) => ({
+          ...prev,
+          claimedProfiles: {
+            ...prev.claimedProfiles,
+            [targetId]: { uid: authUid, claimedAt: nowIso },
+          },
+        }))
+        return { ok: true }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'ALREADY_CLAIMED') {
+          return { ok: false, error: 'Already claimed on another device.' }
+        }
+        console.warn('[FlatSync] Claim transaction failed:', err)
+        return { ok: false, error: 'Could not claim right now. Try again.' }
+      }
+    }
+
+    // Offline / local fallback
+    const localUid = authUid ?? 'local-device'
+    const existing = latestDataRef.current.claimedProfiles[targetId]
+    if (existing && existing.uid !== localUid) {
+      return { ok: false, error: 'Already claimed on another device.' }
+    }
+    setData((prev) => ({
+      ...prev,
+      claimedProfiles: {
+        ...prev.claimedProfiles,
+        [targetId]: { uid: localUid, claimedAt: nowIso },
+      },
+    }))
+    return { ok: true }
+  }
+
+  /** Admin-only (Chandru): release a claimed slot if a flatmate gets a new phone */
+  const releaseProfileClaim = (actorId: FlatmateId, targetId: FlatmateId) => {
+    if (actorId !== 'chandru') return
+    setData((prev) => {
+      const nextClaims = { ...prev.claimedProfiles }
+      delete nextClaims[targetId]
+      return {
+        ...prev,
+        claimedProfiles: nextClaims,
+      }
+    })
   }
 
   // ---------- Crew Day Offs (auto-adjusts scheduled tasks) ----------
@@ -935,6 +1157,15 @@ export function useChoreStore() {
       ...prev,
       notifications: [item, ...prev.notifications].slice(0, 60),
     }))
+
+    // Trigger native background push via Cloud Function (non-blocking)
+    void callSendNudgePush({
+      from,
+      to,
+      title: item.title,
+      body: item.body,
+      taskTitle,
+    })
   }
 
   const pushSystemReminder = (
@@ -1194,6 +1425,9 @@ export function useChoreStore() {
 
   return {
     today,
+    syncStatus,
+    authUid,
+    authReady,
     kitchenByDate: data.kitchenByDate,
     fixedChores: data.fixedChores,
     adhocTasks: data.adhocTasks,
@@ -1201,6 +1435,7 @@ export function useChoreStore() {
     dayOffs: data.dayOffs,
     notifications: data.notifications,
     reminderSettings: data.reminderSettings,
+    claimedProfiles: data.claimedProfiles,
     pendingApprovals,
     getKitchenDay,
     addCookSession,
@@ -1225,6 +1460,8 @@ export function useChoreStore() {
     updateScoringConfig,
     resetScoringConfig,
     clearAllData,
+    claimProfile,
+    releaseProfileClaim,
     addDayOff,
     removeDayOff,
     sendNudge,

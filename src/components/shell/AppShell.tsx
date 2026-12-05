@@ -11,8 +11,10 @@ interface AppShellProps {
   aura: AuraTone
   approveOpen: boolean
   pendingCount: number
+  unreadAlertsCount?: number
   onToggleApprove: () => void
   drawerContent?: ReactNode
+  topBanner?: ReactNode
   children: ReactNode
 }
 
@@ -23,14 +25,17 @@ export function AppShell({
   aura,
   approveOpen,
   pendingCount,
+  unreadAlertsCount = 0,
   onToggleApprove,
   drawerContent,
+  topBanner,
   children,
 }: AppShellProps) {
   return (
     <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex justify-center">
       <div className="relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col bg-[#F5F4FA] sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden">
         <AmbientAura tone={aura} />
+        {topBanner}
 
         {/* Main Viewport */}
         <main className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28">
@@ -85,6 +90,7 @@ export function AppShell({
           onSelectRoute={onChangeRoute}
           approveOpen={approveOpen}
           pendingCount={pendingCount}
+          unreadAlertsCount={unreadAlertsCount}
           onToggleApprove={onToggleApprove}
           aura={aura}
         />

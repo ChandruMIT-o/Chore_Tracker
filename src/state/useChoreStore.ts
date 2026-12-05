@@ -10,21 +10,35 @@ import {
   getEligibleApprovers,
   toDateKey,
 } from '../data/initialChores'
+import {
+  DEFAULT_SCORING_CONFIG,
+  mergeScoringConfig,
+} from '../data/scoringConfig'
+import {
+  isFlatmateAway,
+  reconcileChoreWithDayOffs,
+} from '../lib/scheduleAdjust'
 import type {
+  AdhocDifficulty,
   AdhocTask,
+  AppNotification,
   CookSession,
   DailyCleanupKind,
   DailyKitchenState,
+  DayOff,
   EffortRecord,
   FixedChore,
   FixedZone,
   FlatmateId,
   MealKind,
   PendingApprovalItem,
+  ReminderSettings,
+  ScoringConfig,
   SessionTaskKind,
 } from '../types/chores'
 
-const STORAGE_KEY = 'flatsync_chore_store_v4'
+const STORAGE_KEY = 'flatsync_chore_store_v5'
+const LEGACY_STORAGE_KEYS = ['flatsync_chore_store_v4']
 
 const ZONE_LABELS: Record<FixedZone, string> = {
   hall: 'Hall Chore',
@@ -43,6 +57,15 @@ interface StoredChoreData {
   fixedChores: FixedChore[]
   fixedUndoSnapshots: Record<string, FixedUndoSnapshot>
   adhocTasks: AdhocTask[]
+  scoringConfig: ScoringConfig
+  dayOffs: DayOff[]
+  notifications: AppNotification[]
+  reminderSettings: ReminderSettings
+}
+
+const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
+  enabled: true,
+  time: '09:00',
 }
 
 const EMPTY_DAY_KITCHEN: DailyKitchenState = {
@@ -105,6 +128,9 @@ function mergeContributors(
 function loadInitialData(today: Date): StoredChoreData {
   const defaults = createInitialFixedChores(today)
   try {
+    for (const oldKey of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(oldKey)
+    }
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredChoreData>
@@ -117,6 +143,10 @@ function loadInitialData(today: Date): StoredChoreData {
           fixedChores: [...parsed.fixedChores, ...missing],
           fixedUndoSnapshots: parsed.fixedUndoSnapshots ?? {},
           adhocTasks: Array.isArray(parsed.adhocTasks) ? parsed.adhocTasks : [],
+          scoringConfig: mergeScoringConfig(parsed.scoringConfig),
+          dayOffs: Array.isArray(parsed.dayOffs) ? parsed.dayOffs : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          reminderSettings: parsed.reminderSettings ?? DEFAULT_REMINDER_SETTINGS,
         }
       }
     }
@@ -129,6 +159,10 @@ function loadInitialData(today: Date): StoredChoreData {
     fixedChores: defaults,
     fixedUndoSnapshots: {},
     adhocTasks: [],
+    scoringConfig: DEFAULT_SCORING_CONFIG,
+    dayOffs: [],
+    notifications: [],
+    reminderSettings: DEFAULT_REMINDER_SETTINGS,
   }
 }
 
@@ -473,18 +507,21 @@ export function useChoreStore() {
           }
         }
 
-        return {
+        const nextCycleChore: FixedChore = {
           ...chore,
           assignedTo: nextAssignee,
           scheduledDate: nextDue,
-          // Cycle is done: any postponement state belongs to the old cycle
+          // Cycle is done: any postponement or day-off state belongs to the old cycle
           postponedFrom: undefined,
           postponeRequest: undefined,
+          dayOffAdjusted: undefined,
           completedByDate: {
             ...chore.completedByDate,
             [dateKey]: mergeContributors(existing, contributors, minutesEach),
           },
         }
+
+        return reconcileChoreWithDayOffs(nextCycleChore, prev.dayOffs)
       })
 
       return {
@@ -745,7 +782,8 @@ export function useChoreStore() {
     dateKey: string,
     title: string,
     plannedFor: FlatmateId | null,
-    createdBy: FlatmateId
+    createdBy: FlatmateId,
+    difficulty: AdhocDifficulty = 'standard'
   ) => {
     const task: AdhocTask = {
       id: makeId('adhoc'),
@@ -754,9 +792,204 @@ export function useChoreStore() {
       plannedFor,
       createdBy,
       createdAt: new Date().toISOString(),
+      difficulty,
       records: [],
     }
     setData((prev) => ({ ...prev, adhocTasks: [...prev.adhocTasks, task] }))
+  }
+
+  // ---------- Admin Scoring Config (Chandru only) ----------
+
+  const updateScoringConfig = (
+    actorId: FlatmateId,
+    updater: (prev: ScoringConfig) => ScoringConfig
+  ) => {
+    if (actorId !== 'chandru') return
+    setData((prev) => ({
+      ...prev,
+      scoringConfig: updater(prev.scoringConfig),
+    }))
+  }
+
+  const resetScoringConfig = (actorId: FlatmateId) => {
+    if (actorId !== 'chandru') return
+    setData((prev) => ({
+      ...prev,
+      scoringConfig: DEFAULT_SCORING_CONFIG,
+    }))
+  }
+
+  const clearAllData = (actorId: FlatmateId) => {
+    if (actorId !== 'chandru') return
+    setData((prev) => ({
+      kitchenByDate: {},
+      fixedChores: createInitialFixedChores(new Date()),
+      fixedUndoSnapshots: {},
+      adhocTasks: [],
+      scoringConfig: prev.scoringConfig,
+      dayOffs: [],
+      notifications: [],
+      reminderSettings: prev.reminderSettings,
+    }))
+  }
+
+  // ---------- Crew Day Offs (auto-adjusts scheduled tasks) ----------
+
+  const addDayOff = (
+    flatmateId: FlatmateId,
+    startDate: string,
+    endDate: string,
+    note?: string
+  ) => {
+    const cleanStart = startDate <= endDate ? startDate : endDate
+    const cleanEnd = startDate <= endDate ? endDate : startDate
+    const entry: DayOff = {
+      id: makeId('off'),
+      flatmateId,
+      startDate: cleanStart,
+      endDate: cleanEnd,
+      note: note?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    }
+
+    setData((prev) => {
+      const nextDayOffs = [...prev.dayOffs, entry]
+      const nextFixed = prev.fixedChores.map((chore) =>
+        reconcileChoreWithDayOffs(chore, nextDayOffs)
+      )
+      const nextAdhoc = prev.adhocTasks.map((task) => {
+        if (
+          task.plannedFor === flatmateId &&
+          task.records.length === 0 &&
+          isFlatmateAway(flatmateId, task.dateKey, nextDayOffs)
+        ) {
+          return { ...task, plannedFor: null }
+        }
+        return task
+      })
+
+      return {
+        ...prev,
+        dayOffs: nextDayOffs,
+        fixedChores: nextFixed,
+        adhocTasks: nextAdhoc,
+      }
+    })
+  }
+
+  const removeDayOff = (dayOffId: string) => {
+    setData((prev) => {
+      const target = prev.dayOffs.find((d) => d.id === dayOffId)
+      const nextDayOffs = prev.dayOffs.filter((d) => d.id !== dayOffId)
+
+      const nextFixed = prev.fixedChores.map((chore) => {
+        if (
+          target &&
+          chore.dayOffAdjusted?.originalAssignee === target.flatmateId &&
+          !isFlatmateAway(
+            target.flatmateId,
+            chore.dayOffAdjusted.originalDate,
+            nextDayOffs
+          )
+        ) {
+          return {
+            ...chore,
+            assignedTo: chore.dayOffAdjusted.originalAssignee,
+            scheduledDate: chore.dayOffAdjusted.originalDate,
+            dayOffAdjusted: undefined,
+          }
+        }
+        return reconcileChoreWithDayOffs(chore, nextDayOffs)
+      })
+
+      return {
+        ...prev,
+        dayOffs: nextDayOffs,
+        fixedChores: nextFixed,
+      }
+    })
+  }
+
+  // ---------- Notifications & Nudges (anyone can ping anyone) ----------
+
+  const sendNudge = (
+    from: FlatmateId,
+    to: FlatmateId,
+    body: string,
+    taskTitle?: string
+  ) => {
+    const cleanBody = body.trim()
+    if (!cleanBody) return
+    const item: AppNotification = {
+      id: makeId('ntf'),
+      from,
+      to,
+      title: taskTitle ? `Reminder: ${taskTitle}` : 'FlatSync Nudge',
+      body: cleanBody,
+      createdAt: new Date().toISOString(),
+      read: false,
+      kind: 'nudge',
+      taskTitle,
+    }
+    setData((prev) => ({
+      ...prev,
+      notifications: [item, ...prev.notifications].slice(0, 60),
+    }))
+  }
+
+  const pushSystemReminder = (
+    to: FlatmateId,
+    title: string,
+    body: string,
+    taskTitle?: string
+  ) => {
+    const item: AppNotification = {
+      id: makeId('rem'),
+      from: 'system',
+      to,
+      title,
+      body,
+      createdAt: new Date().toISOString(),
+      read: false,
+      kind: 'reminder',
+      taskTitle,
+    }
+    setData((prev) => ({
+      ...prev,
+      notifications: [item, ...prev.notifications].slice(0, 60),
+    }))
+  }
+
+  const markNotificationRead = (id: string) => {
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === id ? { ...n, read: true } : n
+      ),
+    }))
+  }
+
+  const markAllNotificationsRead = (viewerId: FlatmateId) => {
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.to === viewerId ? { ...n, read: true } : n
+      ),
+    }))
+  }
+
+  const clearNotifications = (viewerId: FlatmateId) => {
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => n.to !== viewerId),
+    }))
+  }
+
+  const updateReminderSettings = (patch: Partial<ReminderSettings>) => {
+    setData((prev) => ({
+      ...prev,
+      reminderSettings: { ...prev.reminderSettings, ...patch },
+    }))
   }
 
   const removeAdhocTask = (taskId: string) => {
@@ -961,8 +1194,13 @@ export function useChoreStore() {
 
   return {
     today,
+    kitchenByDate: data.kitchenByDate,
     fixedChores: data.fixedChores,
     adhocTasks: data.adhocTasks,
+    scoringConfig: data.scoringConfig,
+    dayOffs: data.dayOffs,
+    notifications: data.notifications,
+    reminderSettings: data.reminderSettings,
     pendingApprovals,
     getKitchenDay,
     addCookSession,
@@ -984,5 +1222,16 @@ export function useChoreStore() {
     addAdhocLogs,
     updateAdhocRecord,
     removeAdhocRecord,
+    updateScoringConfig,
+    resetScoringConfig,
+    clearAllData,
+    addDayOff,
+    removeDayOff,
+    sendNudge,
+    pushSystemReminder,
+    markNotificationRead,
+    markAllNotificationsRead,
+    clearNotifications,
+    updateReminderSettings,
   }
 }

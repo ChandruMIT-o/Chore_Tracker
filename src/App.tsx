@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
+import { BalanceView } from './components/balance/BalanceView'
+import { CrewView } from './components/crew/CrewView'
 import { ApprovalDrawer } from './components/home/ApprovalDrawer'
 import { HomeView } from './components/home/HomeView'
+import { SettingsView } from './components/settings/SettingsView'
 import { AppShell } from './components/shell/AppShell'
+import { NotificationBanner } from './components/shell/NotificationBanner'
 import type { ShellRoute } from './components/shell/SplitFloatingDock'
-import { SurfaceCard } from './components/ui/SurfaceCard'
 import { FLATMATES } from './data/initialChores'
+import { useTaskReminders } from './hooks/useTaskReminders'
 import { useChoreStore } from './state/useChoreStore'
 import type { FlatmateId } from './types/chores'
 
@@ -12,6 +16,7 @@ const ROUTE_INDEX: Record<ShellRoute, number> = {
   home: 0,
   balance: 1,
   crew: 2,
+  settings: 3,
 }
 
 const VIEWER_STORAGE_KEY = 'flatsync_viewer_id'
@@ -46,10 +51,18 @@ export function App() {
     setRoute(next)
   }
 
+  // Auto-remind active viewer once per day if they have due tasks
+  useTaskReminders(viewerId, store)
+
   // Badge on bottom Approve button reflects tasks THIS person can approve right now
   const actionableCount = store.pendingApprovals.filter((item) =>
     item.eligibleApprovers.includes(viewerId)
   ).length
+
+  const unreadForViewer = store.notifications.filter(
+    (n) => n.to === viewerId && !n.read
+  )
+  const latestUnread = unreadForViewer[0] ?? null
 
   return (
     <AppShell
@@ -59,7 +72,15 @@ export function App() {
       aura={FLATMATES[viewerId].auraTone}
       approveOpen={approveOpen}
       pendingCount={actionableCount}
+      unreadAlertsCount={unreadForViewer.length}
       onToggleApprove={() => setApproveOpen((prev) => !prev)}
+      topBanner={
+        <NotificationBanner
+          notification={latestUnread}
+          onDismiss={store.markNotificationRead}
+          onOpenCrew={() => handleRouteChange('crew')}
+        />
+      }
       drawerContent={
         <ApprovalDrawer
           viewerId={viewerId}
@@ -77,31 +98,17 @@ export function App() {
       )}
 
       {route === 'balance' && (
-        <SurfaceCard className="p-6">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#646373]">
-            Upcoming Feature
-          </span>
-          <h2 className="font-display mt-1 text-2xl font-extrabold text-[#111116]">
-            Effort Balance
-          </h2>
-          <p className="mt-1.5 text-sm text-[#646373]">
-            Will be built after we test and lock the Home screen.
-          </p>
-        </SurfaceCard>
+        <BalanceView
+          viewerId={viewerId}
+          store={store}
+          onOpenSettings={() => handleRouteChange('settings')}
+        />
       )}
 
-      {route === 'crew' && (
-        <SurfaceCard className="p-6">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#646373]">
-            Upcoming Feature
-          </span>
-          <h2 className="font-display mt-1 text-2xl font-extrabold text-[#111116]">
-            Flat Crew &amp; Holidays
-          </h2>
-          <p className="mt-1.5 text-sm text-[#646373]">
-            Will be built after we test and lock the Home screen.
-          </p>
-        </SurfaceCard>
+      {route === 'crew' && <CrewView viewerId={viewerId} store={store} />}
+
+      {route === 'settings' && (
+        <SettingsView viewerId={viewerId} store={store} />
       )}
     </AppShell>
   )

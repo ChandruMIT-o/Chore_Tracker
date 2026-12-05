@@ -1,3 +1,42 @@
+# FlatSync — Chore Tracker
+
+## Running on Mobile (over Wi-Fi)
+
+Make sure your PC and mobile device are connected to the **same Wi-Fi network**.
+
+1. **Install dependencies** (first time only):
+   ```powershell
+   npm install
+   ```
+
+2. **Start the dev server** (already configured with `--host` and port `5173` in `package.json` / `vite.config.ts`):
+   ```powershell
+   npm run dev
+   ```
+   Vite will print a **Network** URL in the terminal, e.g.:
+   ```text
+   ➜  Network: http://192.168.1.10:5173/
+   ```
+
+3. *(Optional)* **Find your PC's Wi-Fi IPv4 address** manually in PowerShell/CMD if needed:
+   ```powershell
+   ipconfig
+   ```
+   Look for **IPv4 Address** under **Wireless LAN adapter Wi-Fi**.
+
+4. **Open on your mobile browser**:
+   Navigate to `http://<your-pc-ipv4>:5173` (e.g., `http://192.168.1.10:5173`).
+
+5. **Production preview over Wi-Fi** (optional, serves the built `dist/` bundle on port `4173`):
+   ```powershell
+   npm run build
+   npm run preview
+   ```
+
+> **Troubleshooting (Windows Firewall):** If your phone cannot reach the page, make sure your Wi-Fi network profile in Windows is set to **Private** (not Public), or allow Node.js / port `5173` through Windows Defender Firewall.
+
+---
+
 # React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

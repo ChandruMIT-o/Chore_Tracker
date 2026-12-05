@@ -70,6 +70,37 @@ export interface PostponeRequest {
   rejectionReason?: string
 }
 
+export interface DayOff {
+  id: string
+  flatmateId: FlatmateId
+  /** Inclusive YYYY-MM-DD */
+  startDate: string
+  /** Inclusive YYYY-MM-DD */
+  endDate: string
+  note?: string
+  createdAt: string
+}
+
+export interface AppNotification {
+  id: string
+  /** Recipient flatmate */
+  to: FlatmateId
+  /** Sender flatmate, or 'system' for automatic task reminders */
+  from: FlatmateId | 'system'
+  title: string
+  body: string
+  createdAt: string
+  read: boolean
+  kind: 'nudge' | 'reminder'
+  taskTitle?: string
+}
+
+export interface ReminderSettings {
+  enabled: boolean
+  /** Preferred reminder hour label, e.g. '09:00' or '19:00' */
+  time: '09:00' | '13:00' | '19:00'
+}
+
 export interface FixedChore {
   id: string
   zone: FixedZone
@@ -90,6 +121,34 @@ export interface FixedChore {
   /** Original due date of the current cycle, set once a postponement is approved */
   postponedFrom?: string
   postponeRequest?: PostponeRequest
+  /** Set when auto-adjusted because the originally assigned flatmate locked a day off */
+  dayOffAdjusted?: {
+    originalAssignee: FlatmateId
+    originalDate: string
+  }
+}
+
+export type AdhocDifficulty = 'light' | 'standard' | 'heavy'
+
+export interface TaskScoreRule {
+  /** Base effort points before friction */
+  points: number
+  /** Friction / ick-factor multiplier (e.g. 1.0, 1.25, 1.5, 2.0) */
+  friction: number
+}
+
+export interface ScoringConfig {
+  sessionTasks: Record<SessionTaskKind, TaskScoreRule>
+  dailyCleanup: Record<DailyCleanupKind, TaskScoreRule>
+  fixedChores: Record<string, TaskScoreRule>
+  /** Added multiplier per extra eater beyond 1 (e.g. 0.4 => 2 eaters = 1.4x, 3 eaters = 1.8x) */
+  cookEaterStep: number
+  /** Whether solo meals (1 eater) count toward shared fairness */
+  countSoloMeals: boolean
+  /** Base points per 15 minutes for adhoc tasks */
+  adhocPointsPer15m: number
+  /** Friction multiplier by adhoc difficulty tag */
+  adhocDifficultyFriction: Record<AdhocDifficulty, number>
 }
 
 export interface AdhocTask {
@@ -100,6 +159,7 @@ export interface AdhocTask {
   plannedFor: FlatmateId | null
   createdBy: FlatmateId
   createdAt: string
+  difficulty?: AdhocDifficulty
   records: EffortRecord[]
 }
 

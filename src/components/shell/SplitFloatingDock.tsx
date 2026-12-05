@@ -1,16 +1,17 @@
-import { BarChart3, Home, ShieldCheck, Users } from 'lucide-react'
+import { BarChart3, Home, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react'
 import { motion } from 'motion/react'
 import { AURA_PALETTES, SPRINGS, type AuraTone } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 
-export type ShellRoute = 'home' | 'balance' | 'crew'
+export type ShellRoute = 'home' | 'balance' | 'crew' | 'settings'
 
 interface SplitFloatingDockProps {
   activeRoute: ShellRoute
   onSelectRoute: (route: ShellRoute) => void
   approveOpen: boolean
   pendingCount: number
+  unreadAlertsCount?: number
   onToggleApprove: () => void
   aura: AuraTone
 }
@@ -19,6 +20,7 @@ const ROUTES: { id: ShellRoute; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'balance', label: 'Balance', icon: BarChart3 },
   { id: 'crew', label: 'Crew', icon: Users },
+  { id: 'settings', label: 'Rules', icon: SlidersHorizontal },
 ]
 
 export function SplitFloatingDock({
@@ -26,6 +28,7 @@ export function SplitFloatingDock({
   onSelectRoute,
   approveOpen,
   pendingCount,
+  unreadAlertsCount = 0,
   onToggleApprove,
   aura,
 }: SplitFloatingDockProps) {
@@ -41,13 +44,13 @@ export function SplitFloatingDock({
         {/* Left Obsidian Capsule */}
         <nav
           aria-label="Main Navigation"
-          className="obsidian-dock relative grid h-[66px] flex-1 grid-cols-3 items-center rounded-full p-2"
+          className="obsidian-dock relative grid h-[66px] flex-1 grid-cols-4 items-center rounded-full p-1.5"
         >
-          <div className="pointer-events-none absolute inset-2">
+          <div className="pointer-events-none absolute inset-1.5">
             <motion.div
               animate={{ x: `${activeIndex * 100}%` }}
               transition={SPRINGS.liquid}
-              className="h-full w-1/3 rounded-full bg-white shadow-sm will-change-transform"
+              className="h-full w-1/4 rounded-full bg-white shadow-sm will-change-transform"
             />
           </div>
 
@@ -66,12 +69,19 @@ export function SplitFloatingDock({
                   }
                 }}
                 className={cn(
-                  'relative z-10 flex h-full items-center justify-center gap-2 rounded-full px-3 transition-colors duration-150',
+                  'relative z-10 flex h-full flex-col items-center justify-center gap-0.5 rounded-full px-1 transition-colors duration-150',
                   isActive ? 'text-[#111116]' : 'text-white/60 active:text-white'
                 )}
               >
-                <Icon className="h-[18px] w-[18px] shrink-0 stroke-[2.3]" />
-                <span className="text-[13px] font-extrabold tracking-tight">{item.label}</span>
+                <span className="relative">
+                  <Icon className="h-[17px] w-[17px] shrink-0 stroke-[2.3]" />
+                  {item.id === 'crew' && unreadAlertsCount > 0 && (
+                    <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[#B8F34E] ring-2 ring-[#14141B]" />
+                  )}
+                </span>
+                <span className="text-[10px] font-extrabold tracking-tight leading-none">
+                  {item.label}
+                </span>
               </button>
             )
           })}

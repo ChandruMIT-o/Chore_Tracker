@@ -11,10 +11,11 @@ import {
   parseDateKey,
   toDateKey,
 } from '../../data/initialChores'
+import { ADHOC_DIFFICULTY_OPTIONS } from '../../data/scoringConfig'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
-import type { AdhocTask, FlatmateId } from '../../types/chores'
+import type { AdhocDifficulty, AdhocTask, FlatmateId } from '../../types/chores'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
 import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
@@ -28,7 +29,7 @@ interface AdhocSectionProps {
   /** All adhoc tasks (section filters by date itself) */
   tasks: AdhocTask[]
   selectedDateKey: string
-  onAddTask: (title: string, plannedFor: FlatmateId | null) => void
+  onAddTask: (title: string, plannedFor: FlatmateId | null, difficulty: AdhocDifficulty) => void
   onRemoveTask: (taskId: string) => void
   onAddLogs: (taskId: string, contributors: FlatmateId[], minutesEach: number) => void
   onUpdateRecord: (taskId: string, recordId: string, minutes: number) => void
@@ -50,6 +51,7 @@ export function AdhocSection({
   const [creatorOpen, setCreatorOpen] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
   const [plannedFor, setPlannedFor] = useState<FlatmateId | null>(null)
+  const [difficulty, setDifficulty] = useState<AdhocDifficulty>('standard')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null)
 
@@ -97,13 +99,14 @@ export function AdhocSection({
   const resetCreator = () => {
     setTitleDraft('')
     setPlannedFor(null)
+    setDifficulty('standard')
     setCreatorOpen(false)
   }
 
   const handleCreate = () => {
     if (!titleValid) return
     haptics.pop()
-    onAddTask(titleDraft, plannedFor)
+    onAddTask(titleDraft, plannedFor, difficulty)
     resetCreator()
   }
 
@@ -272,6 +275,36 @@ export function AdhocSection({
                         )}
                       >
                         {displayPerson(id, viewerId)}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* 3. Friction / Difficulty */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white/50">
+                  3. Friction level
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ADHOC_DIFFICULTY_OPTIONS.map((opt) => {
+                    const active = difficulty === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          haptics.tick()
+                          setDifficulty(opt.id)
+                        }}
+                        className={cn(
+                          'rounded-2xl py-2.5 px-2 text-center transition-all',
+                          active
+                            ? 'bg-white text-[#111116] ring-2 ring-[#B8F34E]'
+                            : 'bg-white/10 text-white/65'
+                        )}
+                      >
+                        <div className="text-xs font-extrabold">{opt.label}</div>
                       </button>
                     )
                   })}

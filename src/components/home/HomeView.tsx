@@ -185,8 +185,8 @@ export function HomeView({ viewerId, onChangeViewer, store }: HomeViewProps) {
         onToggleOpen={() => setOpenSections((prev) => ({ ...prev, adhoc: !prev.adhoc }))}
         tasks={store.adhocTasks}
         selectedDateKey={selectedDateKey}
-        onAddTask={(title, plannedFor) =>
-          store.addAdhocTask(selectedDateKey, title, plannedFor, viewerId)
+        onAddTask={(title, plannedFor, difficulty) =>
+          store.addAdhocTask(selectedDateKey, title, plannedFor, viewerId, difficulty)
         }
         onRemoveTask={store.removeAdhocTask}
         onAddLogs={store.addAdhocLogs}

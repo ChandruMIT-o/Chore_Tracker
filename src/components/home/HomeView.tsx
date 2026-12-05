@@ -12,11 +12,13 @@ type ChoreStore = ReturnType<typeof useChoreStore>
 interface HomeViewProps {
   viewerId: FlatmateId
   store: ChoreStore
+  onOtherDayChange?: (isOtherDay: boolean) => void
 }
 
-export function HomeView({ viewerId, store }: HomeViewProps) {
+export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date())
   const selectedDateKey = toDateKey(selectedDate)
+  const todayKey = toDateKey(store.today)
 
   const hallChores = store.fixedChores.filter((c) => c.zone === 'hall')
   const bathroomChores = store.fixedChores.filter((c) => c.zone === 'bathroom')
@@ -49,6 +51,7 @@ export function HomeView({ viewerId, store }: HomeViewProps) {
   const handleSelectDate = (nextDate: Date) => {
     setSelectedDate(nextDate)
     const key = toDateKey(nextDate)
+    onOtherDayChange?.(key !== todayKey)
     setOpenSections((prev) => ({
       kitchen: prev.kitchen,
       hall: zoneActiveOn('hall', key),

@@ -28,6 +28,7 @@ import {
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
+import { APP_VERSION } from '../../lib/version'
 import type { useChoreStore } from '../../state/useChoreStore'
 import type {
   FixedZone,
@@ -638,6 +639,11 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
           </motion.button>
         </SurfaceCard>
       )}
+
+      {/* App Version Footer */}
+      <div className="pb-2 pt-1 text-center text-[11px] font-bold text-[#646373]/70">
+        FlatSync {APP_VERSION}
+      </div>
     </div>
   )
 }

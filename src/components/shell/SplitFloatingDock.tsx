@@ -14,6 +14,7 @@ interface SplitFloatingDockProps {
   unreadAlertsCount?: number
   onToggleApprove: () => void
   aura: AuraTone
+  altDayBg?: boolean
 }
 
 const ROUTES: { id: ShellRoute; label: string; icon: typeof Home }[] = [
@@ -31,6 +32,7 @@ export function SplitFloatingDock({
   unreadAlertsCount = 0,
   onToggleApprove,
   aura,
+  altDayBg = false,
 }: SplitFloatingDockProps) {
   const palette = AURA_PALETTES[aura]
   const activeIndex = Math.max(
@@ -39,7 +41,14 @@ export function SplitFloatingDock({
   )
 
   return (
-    <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-4 bg-linear-to-t from-[#F5F4FA] via-[#F5F4FA]/85 to-transparent">
+    <div
+      className={cn(
+        'pointer-events-none fixed sm:absolute inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-4 bg-linear-to-t to-transparent transition-colors duration-200',
+        altDayBg
+          ? 'from-[#FAF2E4] via-[#FAF2E4]/85'
+          : 'from-[#F5F4FA] via-[#F5F4FA]/85'
+      )}
+    >
       <div className="pointer-events-auto flex items-center gap-2">
         {/* Left Obsidian Capsule */}
         <nav

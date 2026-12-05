@@ -76,7 +76,8 @@ service cloud.firestore {
     }
 
     function isClaimedMember() {
-      return 'claimedProfiles' in resource.data
+      return resource != null
+        && 'claimedProfiles' in resource.data
         && (
           ('chandru' in resource.data.claimedProfiles
             && resource.data.claimedProfiles.chandru.uid == request.auth.uid)
@@ -88,14 +89,15 @@ service cloud.firestore {
     }
 
     function allThreeClaimed() {
-      return 'claimedProfiles' in resource.data
+      return resource != null
+        && 'claimedProfiles' in resource.data
         && 'chandru' in resource.data.claimedProfiles
         && 'somil' in resource.data.claimedProfiles
         && 'mandar' in resource.data.claimedProfiles;
     }
 
     function canAccessFlat() {
-      return !allThreeClaimed() || isClaimedMember();
+      return resource == null || !allThreeClaimed() || isClaimedMember();
     }
 
     function isAdminUid() {

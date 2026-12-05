@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import type { ReactNode } from 'react'
 import { SPRINGS, type AuraTone } from '../../design-system/tokens'
+import { cn } from '../../lib/cn'
 import { AmbientAura } from './AmbientAura'
 import { SplitFloatingDock, type ShellRoute } from './SplitFloatingDock'
 
@@ -9,6 +10,7 @@ interface AppShellProps {
   direction: number
   onChangeRoute: (next: ShellRoute) => void
   aura: AuraTone
+  altDayBg?: boolean
   approveOpen: boolean
   pendingCount: number
   unreadAlertsCount?: number
@@ -23,6 +25,7 @@ export function AppShell({
   direction,
   onChangeRoute,
   aura,
+  altDayBg = false,
   approveOpen,
   pendingCount,
   unreadAlertsCount = 0,
@@ -32,8 +35,18 @@ export function AppShell({
   children,
 }: AppShellProps) {
   return (
-    <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex justify-center">
-      <div className="relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col bg-[#F5F4FA] sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden">
+    <div
+      className={cn(
+        'min-h-dvh w-full sm:py-6 flex justify-center transition-colors duration-200',
+        altDayBg ? 'bg-[#ECE1CE]' : 'bg-[#E8E6F2]'
+      )}
+    >
+      <div
+        className={cn(
+          'relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden transition-colors duration-200',
+          altDayBg ? 'bg-[#FAF2E4]' : 'bg-[#F5F4FA]'
+        )}
+      >
         <AmbientAura tone={aura} />
         {topBanner}
 
@@ -93,6 +106,7 @@ export function AppShell({
           unreadAlertsCount={unreadAlertsCount}
           onToggleApprove={onToggleApprove}
           aura={aura}
+          altDayBg={altDayBg}
         />
       </div>
     </div>

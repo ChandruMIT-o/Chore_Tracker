@@ -44,12 +44,14 @@ function AuthenticatedApp({
   const [route, setRoute] = useState<ShellRoute>('home')
   const [direction, setDirection] = useState(1)
   const [approveOpen, setApproveOpen] = useState(false)
+  const [viewingOtherDay, setViewingOtherDay] = useState(false)
 
   // Auto-remind active viewer once per day if they have due tasks
   useTaskReminders(viewerId, store)
 
   const handleRouteChange = (next: ShellRoute) => {
     setDirection(ROUTE_INDEX[next] >= ROUTE_INDEX[route] ? 1 : -1)
+    if (next !== 'home') setViewingOtherDay(false)
     setRoute(next)
   }
 
@@ -68,6 +70,7 @@ function AuthenticatedApp({
       direction={direction}
       onChangeRoute={handleRouteChange}
       aura={FLATMATES[viewerId].auraTone}
+      altDayBg={route === 'home' && viewingOtherDay}
       approveOpen={approveOpen}
       pendingCount={actionableCount}
       unreadAlertsCount={unreadForViewer.length}
@@ -87,7 +90,13 @@ function AuthenticatedApp({
         />
       }
     >
-      {route === 'home' && <HomeView viewerId={viewerId} store={store} />}
+      {route === 'home' && (
+        <HomeView
+          viewerId={viewerId}
+          store={store}
+          onOtherDayChange={setViewingOtherDay}
+        />
+      )}
 
       {route === 'balance' && (
         <BalanceView

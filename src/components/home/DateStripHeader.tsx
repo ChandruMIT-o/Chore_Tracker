@@ -5,6 +5,7 @@ import { FLATMATES, toDateKey } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
+import { APP_VERSION } from '../../lib/version'
 import type { SyncStatus } from '../../state/useChoreStore'
 import type { FlatmateId } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
@@ -57,6 +58,7 @@ export function DateStripHeader({
   syncError,
 }: DateStripHeaderProps) {
   const [monthPickerOpen, setMonthPickerOpen] = useState(false)
+  const [showSyncInfo, setShowSyncInfo] = useState(false)
   const [pickerYear, setPickerYear] = useState(selectedDate.getFullYear())
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const prevMonthRef = useRef<string>('')
@@ -120,7 +122,14 @@ export function DateStripHeader({
                   ? 'Today'
                   : `${WEEKDAYS[selectedDate.getDay()]}, ${selectedDate.getDate()}`}
               </span>
-              <span
+              <button
+                type="button"
+                onClick={() => {
+                  if (syncStatus === 'offline' || syncError) {
+                    haptics.tick()
+                    setShowSyncInfo((prev) => !prev)
+                  }
+                }}
                 title={syncError ?? (syncStatus === 'synced' ? 'Live synced' : syncStatus)}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-extrabold normal-case tracking-normal',
@@ -146,6 +155,9 @@ export function DateStripHeader({
                   : syncStatus === 'offline'
                     ? 'Offline'
                     : 'Syncing'}
+              </button>
+              <span className="text-[9px] font-bold normal-case tracking-normal text-[#646373]/70">
+                {APP_VERSION}
               </span>
             </div>
             <h1 className="font-display truncate text-xl font-extrabold tracking-tight text-[#111116]">
@@ -200,6 +212,13 @@ export function DateStripHeader({
           </motion.button>
         </div>
       </div>
+
+      {/* Tappable Sync Error Detail (mobile diagnostic) */}
+      {showSyncInfo && syncError && (
+        <div className="mx-4 mb-2.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-[11px] font-bold text-[#B91C1C]">
+          Sync error: {syncError}
+        </div>
+      )}
 
       {/* Horizontal Swipeable Date Capsules (matching context\image copy 2.png) */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar px-3.5 py-0.5 snap-x snap-mandatory touch-pan-x">

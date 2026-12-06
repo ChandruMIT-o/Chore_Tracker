@@ -1244,9 +1244,9 @@ export function useChoreStore() {
     to: FlatmateId,
     body: string,
     taskTitle?: string
-  ) => {
+  ): Promise<number> => {
     const cleanBody = body.trim()
-    if (!cleanBody) return
+    if (!cleanBody) return Promise.resolve(0)
     const item: AppNotification = {
       id: makeId('ntf'),
       from,
@@ -1263,8 +1263,8 @@ export function useChoreStore() {
       notifications: [item, ...prev.notifications].slice(0, 60),
     }))
 
-    // Trigger native background push via Cloud Function (non-blocking)
-    void callSendNudgePush({
+    // Trigger native background push via Cloud Function (returns delivered device count)
+    return callSendNudgePush({
       from,
       to,
       title: item.title,

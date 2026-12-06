@@ -14,8 +14,11 @@ firebase.initializeApp({
 const messaging = firebase.messaging()
 
 messaging.onBackgroundMessage((payload) => {
-  const title = payload.notification?.title || payload.data?.title || 'FlatSync'
-  const body = payload.notification?.body || payload.data?.body || 'You have a chore update.'
+  // When `notification` / `webpush.notification` is present, FCM displays it natively.
+  if (payload.notification) return
+
+  const title = payload.data?.title || 'FlatSync'
+  const body = payload.data?.body || 'You have a chore update.'
 
   self.registration.showNotification(title, {
     body,

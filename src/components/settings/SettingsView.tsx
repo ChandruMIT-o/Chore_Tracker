@@ -641,8 +641,9 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
       )}
 
       {/* App Version Footer */}
-      <div className="pb-2 pt-1 text-center text-[11px] font-bold text-[#646373]/70">
-        FlatSync {APP_VERSION}
+      <div className="flex items-center justify-center gap-2 pb-2 pt-1 text-[11px] font-bold text-[#646373]/75">
+        <img src="/logo.svg" alt="" className="h-4 w-4 object-contain opacity-75" />
+        <span>FlatSync {APP_VERSION}</span>
       </div>
     </div>
   )

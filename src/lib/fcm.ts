@@ -6,13 +6,40 @@ import { db, ensureSignedIn, firebaseApp, functions } from './firebase'
 
 const VAPID_KEY = (import.meta.env.VITE_FIREBASE_VAPID_KEY as string | undefined)?.trim()
 
+// Dedicated scope so firebase-messaging-sw.js never collides with vite-plugin-pwa's /sw.js
+const FCM_SW_URL = '/firebase-messaging-sw.js'
+const FCM_SW_SCOPE = '/firebase-cloud-messaging-push-scope'
+
 export function hasVapidKey(): boolean {
   return Boolean(VAPID_KEY)
 }
 
+async function getActiveFcmServiceWorker(): Promise<ServiceWorkerRegistration> {
+  const registration = await navigator.serviceWorker.register(FCM_SW_URL, {
+    scope: FCM_SW_SCOPE,
+  })
+
+  if (registration.active) return registration
+
+  const worker = registration.installing ?? registration.waiting
+  if (!worker) return registration
+
+  await new Promise<void>((resolve) => {
+    const onStateChange = () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') {
+        worker.removeEventListener('statechange', onStateChange)
+        resolve()
+      }
+    }
+    worker.addEventListener('statechange', onStateChange)
+  })
+
+  return registration
+}
+
 /**
  * Registers this device's FCM Web Push token under `fcmTokens/{flatmateId}`
- * so Cloud Functions can send native Android notifications even when closed.
+ * so Cloud Functions can send native notifications even when the app is closed.
  */
 export async function registerDevicePushToken(
   flatmateId: FlatmateId
@@ -22,6 +49,9 @@ export async function registerDevicePushToken(
   }
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     return { ok: false, reason: 'Permission not granted' }
+  }
+  if (!('serviceWorker' in navigator)) {
+    return { ok: false, reason: 'Service Worker unsupported' }
   }
   if (!VAPID_KEY) {
     return { ok: false, reason: 'Missing VITE_FIREBASE_VAPID_KEY' }
@@ -34,7 +64,7 @@ export async function registerDevicePushToken(
     const user = await ensureSignedIn()
     if (!user) return { ok: false, reason: 'Auth unavailable' }
 
-    const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js')
+    const registration = await getActiveFcmServiceWorker()
     const messaging = getMessaging(firebaseApp)
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,
@@ -56,7 +86,8 @@ export async function registerDevicePushToken(
     return { ok: true }
   } catch (err) {
     console.warn('[FlatSync] Push registration skipped:', err)
-    return { ok: false, reason: 'Registration failed' }
+    const msg = err instanceof Error ? err.message : 'Registration failed'
+    return { ok: false, reason: msg }
   }
 }
 

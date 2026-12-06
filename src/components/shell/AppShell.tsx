@@ -17,6 +17,7 @@ interface AppShellProps {
   onToggleApprove: () => void
   drawerContent?: ReactNode
   topBanner?: ReactNode
+  modal?: ReactNode
   children: ReactNode
 }
 
@@ -32,6 +33,7 @@ export function AppShell({
   onToggleApprove,
   drawerContent,
   topBanner,
+  modal,
   children,
 }: AppShellProps) {
   return (
@@ -108,6 +110,8 @@ export function AppShell({
           aura={aura}
           altDayBg={altDayBg}
         />
+
+        {modal}
       </div>
     </div>
   )

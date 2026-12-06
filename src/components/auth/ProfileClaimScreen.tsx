@@ -44,7 +44,10 @@ export function ProfileClaimScreen({
 
         <div className="relative z-10 space-y-6">
           {/* Header */}
-          <div className="space-y-2 text-center">
+          <div className="space-y-2.5 text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[20px] bg-white shadow-md shadow-black/5 border border-white">
+              <img src="/logo.svg" alt="FlatSync" className="h-8 w-8 object-contain" />
+            </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#14141B] px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#B8F34E]">
               <Sparkles className="h-3.5 w-3.5" />
               One-Time Setup

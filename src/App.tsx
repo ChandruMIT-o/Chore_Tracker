@@ -7,8 +7,13 @@ import { HomeView } from './components/home/HomeView'
 import { SettingsView } from './components/settings/SettingsView'
 import { AppShell } from './components/shell/AppShell'
 import { NotificationBanner } from './components/shell/NotificationBanner'
+import {
+  NotificationPromptModal,
+  type NotificationPromptReason,
+} from './components/shell/NotificationPromptModal'
 import type { ShellRoute } from './components/shell/SplitFloatingDock'
 import { ALL_THREE, FLATMATES } from './data/initialChores'
+import { usePushNotifications } from './hooks/usePushNotifications'
 import { useTaskReminders } from './hooks/useTaskReminders'
 import { useChoreStore } from './state/useChoreStore'
 import type { FlatmateId } from './types/chores'
@@ -45,9 +50,58 @@ function AuthenticatedApp({
   const [direction, setDirection] = useState(1)
   const [approveOpen, setApproveOpen] = useState(false)
   const [viewingOtherDay, setViewingOtherDay] = useState(false)
+  const [dismissedReason, setDismissedReason] =
+    useState<NotificationPromptReason | null>(null)
+  const [prevPromptReason, setPrevPromptReason] =
+    useState<NotificationPromptReason | null>(null)
+
+  // Register FCM background push token on launch & monitor OS notification permission
+  const push = usePushNotifications(viewerId)
 
   // Auto-remind active viewer once per day if they have due tasks
   useTaskReminders(viewerId, store)
+
+  const promptReason = useMemo<NotificationPromptReason | null>(() => {
+    if (!push.supported) {
+      const isIos =
+        typeof navigator !== 'undefined' &&
+        /iPad|iPhone|iPod/.test(navigator.userAgent)
+      if (isIos) return 'ios-install'
+      return store.reminderSettings.enabled ? null : 'in-app-muted'
+    }
+    if (!push.secureContext) {
+      return store.reminderSettings.enabled ? 'insecure-context' : 'in-app-muted'
+    }
+    if (push.permission === 'denied') return 'os-denied'
+    if (push.permission === 'default') return 'os-default'
+    if (!store.reminderSettings.enabled) return 'in-app-muted'
+    return null
+  }, [push.supported, push.secureContext, push.permission, store.reminderSettings.enabled])
+
+  if (prevPromptReason !== promptReason) {
+    setPrevPromptReason(promptReason)
+    if (promptReason === null) {
+      setDismissedReason(null)
+    }
+  }
+
+  const notifModalOpen = Boolean(promptReason && dismissedReason !== promptReason)
+
+  const handleEnableNotifications = async () => {
+    if (!store.reminderSettings.enabled) {
+      store.updateReminderSettings({ enabled: true })
+    }
+    if (push.supported && push.secureContext && push.permission !== 'granted') {
+      await push.requestPermission()
+    }
+  }
+
+  const handleRefreshPermission = () => {
+    const next = push.refreshPermission()
+    if (next === 'granted' && !store.reminderSettings.enabled) {
+      store.updateReminderSettings({ enabled: true })
+    }
+  }
 
   const handleRouteChange = (next: ShellRoute) => {
     setDirection(ROUTE_INDEX[next] >= ROUTE_INDEX[route] ? 1 : -1)
@@ -82,6 +136,16 @@ function AuthenticatedApp({
           onOpenCrew={() => handleRouteChange('crew')}
         />
       }
+      modal={
+        <NotificationPromptModal
+          open={notifModalOpen}
+          reason={promptReason}
+          requesting={push.requesting}
+          onEnable={() => void handleEnableNotifications()}
+          onRefresh={handleRefreshPermission}
+          onDismiss={() => setDismissedReason(promptReason)}
+        />
+      }
       drawerContent={
         <ApprovalDrawer
           viewerId={viewerId}
@@ -106,7 +170,9 @@ function AuthenticatedApp({
         />
       )}
 
-      {route === 'crew' && <CrewView viewerId={viewerId} store={store} />}
+      {route === 'crew' && (
+        <CrewView viewerId={viewerId} store={store} push={push} />
+      )}
 
       {route === 'settings' && (
         <SettingsView viewerId={viewerId} store={store} />
@@ -164,8 +230,11 @@ export function App() {
   if (!store.authReady && !activeViewerId) {
     return (
       <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex items-center justify-center">
-        <div className="rounded-full bg-[#14141B] px-5 py-2.5 text-xs font-extrabold text-white shadow-lg">
-          Connecting to FlatSync…
+        <div className="inline-flex items-center gap-2.5 rounded-full bg-[#14141B] px-5 py-2.5 text-xs font-extrabold text-white shadow-lg">
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
+            <img src="/logo.svg" alt="" className="h-3.5 w-3.5 object-contain" />
+          </span>
+          <span>Connecting to FlatSync…</span>
         </div>
       </div>
     )

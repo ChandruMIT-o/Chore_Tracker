@@ -95,7 +95,7 @@ async function pushToFlatmate(
       },
     },
     webpush: {
-      headers: {Urgency: "high"},
+      headers: {Urgency: "high", TTL: "86400"},
       notification: {
         title,
         body,

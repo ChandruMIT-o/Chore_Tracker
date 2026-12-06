@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ALL_THREE,
   FLATMATES,
@@ -21,15 +21,13 @@ import {
   toDateKey,
 } from '../../data/initialChores'
 import { SPRINGS } from '../../design-system/tokens'
+import type { PushNotificationState } from '../../hooks/usePushNotifications'
 import { getDueTasksForFlatmate } from '../../hooks/useTaskReminders'
 import { cn } from '../../lib/cn'
-import { hasVapidKey, registerDevicePushToken } from '../../lib/fcm'
 import { haptics } from '../../lib/haptics'
 import {
   getActiveDayOff,
-  getNotificationSupport,
   previewDayOffImpact,
-  triggerNativeNotification,
 } from '../../lib/scheduleAdjust'
 import type { useChoreStore } from '../../state/useChoreStore'
 import type { FlatmateId, ReminderSettings } from '../../types/chores'
@@ -43,6 +41,7 @@ type ChoreStore = ReturnType<typeof useChoreStore>
 interface CrewViewProps {
   viewerId: FlatmateId
   store: ChoreStore
+  push: PushNotificationState
 }
 
 const QUICK_NUDGES = [
@@ -57,7 +56,7 @@ const REMINDER_TIMES: { id: ReminderSettings['time']; label: string }[] = [
   { id: '19:00', label: '7 PM' },
 ]
 
-export function CrewView({ viewerId, store }: CrewViewProps) {
+export function CrewView({ viewerId, store, push }: CrewViewProps) {
   const todayKey = toDateKey(store.today)
   const tomorrowKey = toDateKey(addDays(store.today, 1))
 
@@ -65,7 +64,10 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
   const [nudgeTarget, setNudgeTarget] = useState<FlatmateId | null>(null)
   const [nudgeDraft, setNudgeDraft] = useState('')
   const [nudgeTaskTitle, setNudgeTaskTitle] = useState<string | undefined>(undefined)
-  const [sentBannerFor, setSentBannerFor] = useState<FlatmateId | null>(null)
+  const [sentFeedback, setSentFeedback] = useState<{
+    mateId: FlatmateId
+    label: string
+  } | null>(null)
 
   // Day off composer state
   const [dayOffOpen, setDayOffOpen] = useState(false)
@@ -81,23 +83,6 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
   )
   const unreadCount = myNotifications.filter((n) => !n.read).length
   const [alertsOpen, setAlertsOpen] = useState(unreadCount > 0)
-  const [notifPerm, setNotifPerm] = useState(
-    () => getNotificationSupport().permission
-  )
-  const notifSupport = getNotificationSupport()
-  const [pushRegistered, setPushRegistered] = useState(false)
-
-  // Auto-register this phone's FCM token whenever permission is already granted
-  useEffect(() => {
-    if (notifPerm !== 'granted' || !hasVapidKey()) return
-    let active = true
-    void registerDevicePushToken(viewerId).then((res) => {
-      if (active && res.ok) setPushRegistered(true)
-    })
-    return () => {
-      active = false
-    }
-  }, [viewerId, notifPerm])
 
   const orderedMates = useMemo(
     () => [viewerId, ...ALL_THREE.filter((id) => id !== viewerId)],
@@ -124,21 +109,9 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
   }, [dayOffOpen, offWho, offStart, offEnd, offNote, store.fixedChores, store.dayOffs])
 
   const requestOsPermission = async () => {
-    if (!notifSupport.supported || !notifSupport.secureContext) return
-    try {
-      const result = await Notification.requestPermission()
-      setNotifPerm(result)
-      if (result === 'granted') {
-        haptics.pop()
-        const reg = await registerDevicePushToken(viewerId)
-        if (reg.ok) setPushRegistered(true)
-        void triggerNativeNotification(
-          'FlatSync Alerts Enabled',
-          'You will now receive task reminders & flatmate nudges.'
-        )
-      }
-    } catch {
-      // ignore
+    const res = await push.requestPermission()
+    if (res.permission === 'granted') {
+      haptics.pop()
     }
   }
 
@@ -146,7 +119,7 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
     haptics.tick()
     const nextEnabled = !store.reminderSettings.enabled
     store.updateReminderSettings({ enabled: nextEnabled })
-    if (nextEnabled && notifSupport.supported && notifPerm === 'default') {
+    if (nextEnabled && push.supported && push.permission === 'default') {
       await requestOsPermission()
     }
   }
@@ -155,14 +128,21 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
     const clean = body.trim()
     if (!clean) return
     haptics.pop()
-    store.sendNudge(viewerId, to, clean, taskTitle)
+    const pushPromise = store.sendNudge(viewerId, to, clean, taskTitle)
     setNudgeDraft('')
     setNudgeTaskTitle(undefined)
     setNudgeTarget(null)
-    setSentBannerFor(to)
+    setSentFeedback({ mateId: to, label: 'Sent' })
+    void pushPromise.then((sentDevices) => {
+      setSentFeedback((curr) =>
+        curr && curr.mateId === to
+          ? { mateId: to, label: sentDevices > 0 ? 'Pushed' : 'In-App' }
+          : curr
+      )
+    })
     window.setTimeout(() => {
-      setSentBannerFor((curr) => (curr === to ? null : curr))
-    }, 2200)
+      setSentFeedback((curr) => (curr?.mateId === to ? null : curr))
+    }, 2600)
   }
 
   const handleLockDayOff = () => {
@@ -232,7 +212,7 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
             const activeOff = getActiveDayOff(mateId, todayKey, store.dayOffs)
             const dueTasks = getDueTasksForFlatmate(mateId, store)
             const isNudging = nudgeTarget === mateId
-            const justSent = sentBannerFor === mateId
+            const justSent = sentFeedback?.mateId === mateId ? sentFeedback.label : null
 
             return (
               <div
@@ -289,7 +269,7 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
                     {justSent ? (
                       <>
                         <Check className="h-3.5 w-3.5 stroke-[2.8]" />
-                        <span>Sent</span>
+                        <span>{justSent}</span>
                       </>
                     ) : (
                       <>
@@ -703,21 +683,23 @@ export function CrewView({ viewerId, store }: CrewViewProps) {
 
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <span className="text-[11px] font-semibold text-[#646373]">
-                      {notifPerm === 'granted'
-                        ? pushRegistered
+                      {push.permission === 'granted'
+                        ? push.pushRegistered
                           ? 'Background phone push active'
-                          : hasVapidKey()
-                            ? 'Phone notifications enabled'
+                          : push.hasVapid
+                            ? push.pushReason
+                              ? `Push pending: ${push.pushReason}`
+                              : 'Phone notifications enabled'
                             : 'Phone alerts on (add VAPID key for closed-app push)'
-                        : notifSupport.supported && notifSupport.secureContext
+                        : push.supported && push.secureContext
                           ? 'Enable phone push notifications'
                           : 'In-app mobile banners active'}
                     </span>
 
                     <div className="flex items-center gap-1.5">
-                      {notifSupport.supported &&
-                        notifSupport.secureContext &&
-                        notifPerm !== 'granted' && (
+                      {push.supported &&
+                        push.secureContext &&
+                        push.permission !== 'granted' && (
                           <button
                             type="button"
                             onClick={requestOsPermission}

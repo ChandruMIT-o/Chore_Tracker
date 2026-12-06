@@ -19,7 +19,7 @@ export default defineConfig({
       workbox: {
         importScripts: ['sw-notification-click.js'],
       },
-      includeAssets: ['pwa-icon.svg'],
+      includeAssets: ['logo.svg', 'pwa-icon.svg'],
       manifest: {
         name: 'FlatSync — Chore Tracker',
         short_name: 'FlatSync',

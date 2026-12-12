@@ -1,6 +1,7 @@
 import { Check, Clock } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { FLATMATES, PRE_DIALS, displayPerson } from '../../data/initialChores'
+import { formatPts } from '../../data/scoringConfig'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type { FlatmateId } from '../../types/chores'
@@ -13,6 +14,8 @@ interface InlineEffortLoggerProps {
   /** Set false when editing a single existing contributor's record */
   allowMultiple?: boolean
   contextHint?: string
+  /** Optional dynamic score estimator: returns total points added for this log */
+  scoreForMinutes?: (minutesEach: number, contributorCount: number) => number
   onSubmit: (contributors: FlatmateId[], minutesEach: number) => void
 }
 
@@ -22,6 +25,7 @@ export function InlineEffortLogger({
   preferredPerson,
   allowMultiple = true,
   contextHint,
+  scoreForMinutes,
   onSubmit,
 }: InlineEffortLoggerProps) {
   const orderedPool = useMemo(() => {
@@ -126,19 +130,35 @@ export function InlineEffortLogger({
         </span>
 
         <div className="grid grid-cols-4 gap-2">
-          {PRE_DIALS.map((dial) => (
-            <button
-              key={dial.minutes}
-              type="button"
-              onClick={() => {
-                haptics.pop()
-                onSubmit(selectedPeople, dial.minutes)
-              }}
-              className="rounded-full bg-white py-2.5 text-sm font-extrabold tabular-nums text-[#111116] shadow-sm transition-transform active:scale-92 active:bg-[#B8F34E]"
-            >
-              {dial.label}
-            </button>
-          ))}
+          {PRE_DIALS.map((dial) => {
+            const totalPts = scoreForMinutes
+              ? scoreForMinutes(dial.minutes, selectedPeople.length)
+              : null
+            const perPersonPts =
+              totalPts !== null && selectedPeople.length > 1
+                ? totalPts / selectedPeople.length
+                : totalPts
+
+            return (
+              <button
+                key={dial.minutes}
+                type="button"
+                onClick={() => {
+                  haptics.pop()
+                  onSubmit(selectedPeople, dial.minutes)
+                }}
+                className="flex flex-col items-center justify-center rounded-2xl bg-white py-2 text-sm font-extrabold tabular-nums text-[#111116] shadow-sm transition-transform active:scale-92 active:bg-[#B8F34E]"
+              >
+                <span>{dial.label}</span>
+                {perPersonPts !== null && (
+                  <span className="text-[10px] font-extrabold text-[#4946D6]">
+                    +{formatPts(perPersonPts)}
+                    {selectedPeople.length > 1 ? '/ea' : ' pt'}
+                  </span>
+                )}
+              </button>
+            )
+          })}
         </div>
 
         {/* Unified Custom Duration Capsule */}
@@ -162,14 +182,23 @@ export function InlineEffortLogger({
             disabled={!customValid}
             onClick={handleCustomSubmit}
             className={cn(
-              'inline-flex shrink-0 items-center gap-1 rounded-full px-4 py-2 text-xs font-extrabold transition-all active:scale-94',
+              'inline-flex shrink-0 items-center gap-1 rounded-full px-4 py-2 text-xs font-extrabold tabular-nums transition-all active:scale-94',
               customValid
                 ? 'bg-[#B8F34E] text-[#111116] shadow-sm'
                 : 'bg-white/10 text-white/35'
             )}
           >
             <Check className="h-3.5 w-3.5 stroke-[2.8]" />
-            <span>Log</span>
+            <span>
+              {customValid && scoreForMinutes
+                ? `Log +${formatPts(
+                    scoreForMinutes(
+                      Math.min(parsedCustom, 360),
+                      selectedPeople.length
+                    ) / Math.max(1, selectedPeople.length)
+                  )}${selectedPeople.length > 1 ? '/ea' : ' pt'}`
+                : 'Log'}
+            </span>
           </button>
         </div>
       </div>

@@ -1,4 +1,5 @@
-import { doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore'
+import { onAuthStateChanged, signOut } from 'firebase/auth'
+import { doc, onSnapshot, setDoc } from 'firebase/firestore'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   DAILY_CLEANUP_DEFS,
@@ -16,7 +17,7 @@ import {
   mergeScoringConfig,
 } from '../data/scoringConfig'
 import { callSendNudgePush } from '../lib/fcm'
-import { db, ensureSignedIn } from '../lib/firebase'
+import { auth, db, emailToFlatmate } from '../lib/firebase'
 import {
   isFlatmateAway,
   reconcileChoreWithDayOffs,
@@ -173,8 +174,56 @@ function hydrateChoreData(
   }
 }
 
+/**
+ * Rolls any unfinished past-due fixed chores (non-onDemand) and unlogged adhoc
+ * tasks forward to `todayKey` so nothing silently vanishes after a day ends.
+ */
+function rollOverMissedTasks(
+  state: StoredChoreData,
+  todayKey: string
+): { next: StoredChoreData; changed: boolean } {
+  let changed = false
+
+  const nextFixed = state.fixedChores.map((chore) => {
+    if (chore.onDemand || !chore.scheduledDate || chore.scheduledDate >= todayKey) {
+      return chore
+    }
+    const doneOnScheduled = (chore.completedByDate[chore.scheduledDate]?.length ?? 0) > 0
+    if (doneOnScheduled) return chore
+
+    changed = true
+    const carried: FixedChore = {
+      ...chore,
+      scheduledDate: todayKey,
+      postponedFrom: chore.postponedFrom ?? chore.scheduledDate,
+    }
+    return reconcileChoreWithDayOffs(carried, state.dayOffs)
+  })
+
+  const nextAdhoc = state.adhocTasks.map((task) => {
+    if (task.records.length > 0 || task.dateKey >= todayKey) return task
+    changed = true
+    return {
+      ...task,
+      dateKey: todayKey,
+      carriedOverFrom: task.carriedOverFrom ?? task.dateKey,
+    }
+  })
+
+  if (!changed) return { next: state, changed: false }
+  return {
+    next: {
+      ...state,
+      fixedChores: nextFixed,
+      adhocTasks: nextAdhoc,
+    },
+    changed: true,
+  }
+}
+
 function loadInitialData(today: Date): StoredChoreData {
   const defaults = createInitialFixedChores(today)
+  const todayKey = toDateKey(today)
   try {
     for (const oldKey of LEGACY_STORAGE_KEYS) {
       localStorage.removeItem(oldKey)
@@ -185,7 +234,7 @@ function loadInitialData(today: Date): StoredChoreData {
         JSON.parse(raw) as Partial<StoredChoreData>,
         defaults
       )
-      if (hydrated) return hydrated
+      if (hydrated) return rollOverMissedTasks(hydrated, todayKey).next
     }
   } catch {
     // ignore storage errors
@@ -218,6 +267,7 @@ export function useChoreStore() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
   const [syncError, setSyncError] = useState<string | null>(null)
   const [authUid, setAuthUid] = useState<string | null>(null)
+  const [authViewerId, setAuthViewerId] = useState<FlatmateId | null>(null)
   const [authReady, setAuthReady] = useState(false)
   const remoteHydratedRef = useRef(false)
   const isRemoteUpdateRef = useRef(false)
@@ -228,28 +278,55 @@ export function useChoreStore() {
     latestDataRef.current = data
   }, [data])
 
-  // Real-time single-document Firestore sync (`flats/main`) — 1 read per open, 1 listener total
+  // Real-time single-document Firestore sync (`flats/main`) bound to Firebase Email/Password auth
   useEffect(() => {
-    let unsubscribe: (() => void) | null = null
+    let unsubscribeDoc: (() => void) | null = null
     let cancelled = false
 
-    const connect = async () => {
-      const user = await ensureSignedIn()
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       if (cancelled) return
-      if (!user) {
-        setSyncStatus('offline')
-        setSyncError('Anonymous Auth is not enabled in Firebase Console')
+
+      if (unsubscribeDoc) {
+        unsubscribeDoc()
+        unsubscribeDoc = null
+      }
+      if (writeTimerRef.current !== null) {
+        window.clearTimeout(writeTimerRef.current)
+        writeTimerRef.current = null
+      }
+
+      const mateId = emailToFlatmate(user?.email)
+
+      // Sign out any legacy anonymous session or non-FlatSync user cleanly
+      if (user && !mateId) {
+        remoteHydratedRef.current = false
+        setAuthUid(null)
+        setAuthViewerId(null)
+        setAuthReady(true)
+        void signOut(auth)
+        return
+      }
+
+      if (!user || !mateId) {
+        remoteHydratedRef.current = false
+        setAuthUid(null)
+        setAuthViewerId(null)
+        setSyncStatus('connecting')
+        setSyncError(null)
         setAuthReady(true)
         return
       }
+
       setAuthUid(user.uid)
+      setAuthViewerId(mateId)
+      setAuthReady(true)
+      setSyncStatus('connecting')
 
       const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
-      unsubscribe = onSnapshot(
+      unsubscribeDoc = onSnapshot(
         ref,
         (snap) => {
           if (cancelled) return
-          setAuthReady(true)
 
           // Never seed from a local cache miss — wait for the live server response
           if (!snap.exists()) {
@@ -261,7 +338,7 @@ export function useChoreStore() {
             remoteHydratedRef.current = true
             void setDoc(
               ref,
-              sanitizeForFirestore({ ...latestDataRef.current, claimedProfiles: {} })
+              sanitizeForFirestore(latestDataRef.current)
             ).catch((err) => {
               console.warn('[FlatSync] Initial Firestore seed failed:', err)
               setSyncStatus('offline')
@@ -293,8 +370,14 @@ export function useChoreStore() {
           )
           remoteHydratedRef.current = true
           if (remote) {
-            isRemoteUpdateRef.current = true
-            setData(remote)
+            if (!snap.metadata.fromCache) {
+              const rolled = rollOverMissedTasks(remote, toDateKey(today))
+              isRemoteUpdateRef.current = !rolled.changed
+              setData(rolled.next)
+            } else {
+              isRemoteUpdateRef.current = true
+              setData(remote)
+            }
           }
         },
         (err) => {
@@ -302,17 +385,15 @@ export function useChoreStore() {
           if (!cancelled) {
             setSyncStatus('offline')
             setSyncError(err?.code ?? 'Firestore connection failed')
-            setAuthReady(true)
           }
         }
       )
-    }
-
-    void connect()
+    })
 
     return () => {
       cancelled = true
-      if (unsubscribe) unsubscribe()
+      unsubscribeAuth()
+      if (unsubscribeDoc) unsubscribeDoc()
       if (writeTimerRef.current !== null) {
         window.clearTimeout(writeTimerRef.current)
       }
@@ -1069,97 +1150,6 @@ export function useChoreStore() {
     }))
   }
 
-  // ---------- One-Time Profile Claiming ----------
-
-  const claimProfile = async (
-    targetId: FlatmateId
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const nowIso = new Date().toISOString()
-
-    // If online with Firebase Auth, claim atomically via Firestore transaction
-    if (authUid && syncStatus === 'synced') {
-      const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
-      try {
-        await runTransaction(db, async (tx) => {
-          const snap = await tx.get(ref)
-          const currentDoc = snap.exists()
-            ? (snap.data() as Partial<StoredChoreData>)
-            : latestDataRef.current
-          const existingClaims: ClaimedProfilesMap = {
-            ...(currentDoc.claimedProfiles ?? {}),
-          }
-          const existing = existingClaims[targetId]
-          if (existing && existing.uid !== authUid) {
-            throw new Error('ALREADY_CLAIMED')
-          }
-
-          const nextClaims: ClaimedProfilesMap = {
-            ...existingClaims,
-            [targetId]: { uid: authUid, claimedAt: nowIso },
-          }
-
-          if (snap.exists()) {
-            tx.update(ref, {
-              claimedProfiles: nextClaims,
-              updatedAt: nowIso,
-            })
-          } else {
-            tx.set(
-              ref,
-              sanitizeForFirestore({
-                ...latestDataRef.current,
-                claimedProfiles: nextClaims,
-              })
-            )
-          }
-        })
-
-        setData((prev) => ({
-          ...prev,
-          claimedProfiles: {
-            ...prev.claimedProfiles,
-            [targetId]: { uid: authUid, claimedAt: nowIso },
-          },
-        }))
-        return { ok: true }
-      } catch (err) {
-        if (err instanceof Error && err.message === 'ALREADY_CLAIMED') {
-          return { ok: false, error: 'Already claimed on another device.' }
-        }
-        console.warn('[FlatSync] Claim transaction failed:', err)
-        return { ok: false, error: 'Could not claim right now. Try again.' }
-      }
-    }
-
-    // Offline / local fallback
-    const localUid = authUid ?? 'local-device'
-    const existing = latestDataRef.current.claimedProfiles[targetId]
-    if (existing && existing.uid !== localUid) {
-      return { ok: false, error: 'Already claimed on another device.' }
-    }
-    setData((prev) => ({
-      ...prev,
-      claimedProfiles: {
-        ...prev.claimedProfiles,
-        [targetId]: { uid: localUid, claimedAt: nowIso },
-      },
-    }))
-    return { ok: true }
-  }
-
-  /** Admin-only (Chandru): release a claimed slot if a flatmate gets a new phone */
-  const releaseProfileClaim = (actorId: FlatmateId, targetId: FlatmateId) => {
-    if (actorId !== 'chandru') return
-    setData((prev) => {
-      const nextClaims = { ...prev.claimedProfiles }
-      delete nextClaims[targetId]
-      return {
-        ...prev,
-        claimedProfiles: nextClaims,
-      }
-    })
-  }
-
   // ---------- Crew Day Offs (auto-adjusts scheduled tasks) ----------
 
   const addDayOff = (
@@ -1533,6 +1523,7 @@ export function useChoreStore() {
     syncStatus,
     syncError,
     authUid,
+    authViewerId,
     authReady,
     kitchenByDate: data.kitchenByDate,
     fixedChores: data.fixedChores,
@@ -1568,8 +1559,6 @@ export function useChoreStore() {
     updateScoringConfig,
     resetScoringConfig,
     clearAllData,
-    claimProfile,
-    releaseProfileClaim,
     addDayOff,
     removeDayOff,
     sendNudge,

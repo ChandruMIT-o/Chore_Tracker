@@ -78,6 +78,10 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
       {/* Dynamic Kitchen Section */}
       <KitchenSection
         viewerId={viewerId}
+        scoringConfig={store.scoringConfig}
+        selectedDateKey={selectedDateKey}
+        todayKey={todayKey}
+        kitchenByDate={store.kitchenByDate}
         open={openSections.kitchen}
         onToggleOpen={() =>
           setOpenSections((prev) => ({ ...prev, kitchen: !prev.kitchen }))
@@ -91,6 +95,9 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         }
         onAddSessionTaskLogs={(sessionId, taskId, people, mins) =>
           store.addSessionTaskLogs(selectedDateKey, sessionId, taskId, people, mins)
+        }
+        onAddSessionTaskLogsForDate={(dateKey, sessionId, taskId, people, mins) =>
+          store.addSessionTaskLogs(dateKey, sessionId, taskId, people, mins)
         }
         onUpdateSessionTaskRecord={(sessionId, taskId, recordId, mins) =>
           store.updateSessionTaskRecord(
@@ -107,6 +114,9 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         onAddDailyCleanupLogs={(taskId, people, mins) =>
           store.addDailyCleanupLogs(selectedDateKey, taskId, people, mins)
         }
+        onAddDailyCleanupLogsForDate={(dateKey, taskId, people, mins) =>
+          store.addDailyCleanupLogs(dateKey, taskId, people, mins)
+        }
         onUpdateDailyCleanupRecord={(taskId, recordId, mins) =>
           store.updateDailyCleanupRecord(selectedDateKey, taskId, recordId, mins)
         }
@@ -120,6 +130,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
       <FixedChoreSection
         zone="hall"
         viewerId={viewerId}
+        scoringConfig={store.scoringConfig}
         open={openSections.hall}
         onToggleOpen={() =>
           setOpenSections((prev) => ({ ...prev, hall: !prev.hall }))
@@ -141,6 +152,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
       <FixedChoreSection
         zone="bathroom"
         viewerId={viewerId}
+        scoringConfig={store.scoringConfig}
         open={openSections.bathroom}
         onToggleOpen={() =>
           setOpenSections((prev) => ({ ...prev, bathroom: !prev.bathroom }))
@@ -161,6 +173,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
       {/* Dustbins (On-demand turn rotation — mark full, 1-tap emptied = 5m) */}
       <DustbinSection
         viewerId={viewerId}
+        scoringConfig={store.scoringConfig}
         open={openSections.garbage}
         onToggleOpen={() =>
           setOpenSections((prev) => ({ ...prev, garbage: !prev.garbage }))
@@ -185,6 +198,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
       {/* Adhoc one-off tasks planner */}
       <AdhocSection
         viewerId={viewerId}
+        scoringConfig={store.scoringConfig}
         open={openSections.adhoc}
         onToggleOpen={() => setOpenSections((prev) => ({ ...prev, adhoc: !prev.adhoc }))}
         tasks={store.adhocTasks}

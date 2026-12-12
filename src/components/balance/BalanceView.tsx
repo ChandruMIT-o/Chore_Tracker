@@ -365,7 +365,13 @@ export function BalanceView({ viewerId, store, onOpenSettings }: BalanceViewProp
                       {pool.members.map((memberId) => {
                         const earned = pool.earnedByMember[memberId] ?? 0
                         const expected = pool.expectedByMember[memberId] ?? 0
-                        const pct = expected > 0 ? Math.round((earned / expected) * 100) : 100
+                        const hasActivity = earned > 0 || expected > 0
+                        const pct =
+                          expected > 0
+                            ? Math.round((earned / expected) * 100)
+                            : earned > 0
+                              ? Math.round(100 + earned)
+                              : 0
                         const mate = FLATMATES[memberId]
 
                         return (
@@ -381,7 +387,7 @@ export function BalanceView({ viewerId, store, onOpenSettings }: BalanceViewProp
                               <span>{displayPerson(memberId, viewerId)}</span>
                             </div>
                             <div className="mt-0.5 text-sm font-extrabold tabular-nums text-[#111116]">
-                              {pool.totalPoints > 0 ? `${pct}%` : '—'}
+                              {pool.totalPoints > 0 && hasActivity ? `${pct}%` : '—'}
                             </div>
                           </div>
                         )

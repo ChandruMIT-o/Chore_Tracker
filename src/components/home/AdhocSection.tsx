@@ -10,11 +10,16 @@ import {
   parseDateKey,
   toDateKey,
 } from '../../data/initialChores'
-import { ADHOC_DIFFICULTY_OPTIONS } from '../../data/scoringConfig'
+import { ADHOC_DIFFICULTY_OPTIONS, formatPts } from '../../data/scoringConfig'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
-import type { AdhocDifficulty, AdhocTask, FlatmateId } from '../../types/chores'
+import type {
+  AdhocDifficulty,
+  AdhocTask,
+  FlatmateId,
+  ScoringConfig,
+} from '../../types/chores'
 import { FlatmatePicker } from '../ui/FlatmatePicker'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
@@ -25,6 +30,7 @@ const UPCOMING_WINDOW_DAYS = 7
 
 interface AdhocSectionProps {
   viewerId: FlatmateId
+  scoringConfig: ScoringConfig
   open: boolean
   onToggleOpen: () => void
   /** All adhoc tasks (section filters by date itself) */
@@ -39,6 +45,7 @@ interface AdhocSectionProps {
 
 export function AdhocSection({
   viewerId,
+  scoringConfig,
   open,
   onToggleOpen,
   tasks,
@@ -249,6 +256,9 @@ export function AdhocSection({
             <div className="grid grid-cols-3 gap-2">
               {ADHOC_DIFFICULTY_OPTIONS.map((opt) => {
                 const active = difficulty === opt.id
+                const ptsPer15 =
+                  scoringConfig.adhocPointsPer15m *
+                  scoringConfig.adhocDifficultyFriction[opt.id]
                 return (
                   <button
                     key={opt.id}
@@ -258,13 +268,21 @@ export function AdhocSection({
                       setDifficulty(opt.id)
                     }}
                     className={cn(
-                      'rounded-full py-2.5 px-2 text-center text-xs font-extrabold transition-all active:scale-95 border',
+                      'flex flex-col items-center justify-center rounded-2xl py-2 px-2 text-center text-xs font-extrabold transition-all active:scale-95 border',
                       active
                         ? 'bg-white text-[#111116] border-white shadow-sm'
                         : 'bg-white/8 text-white/70 border-white/10'
                     )}
                   >
-                    {opt.label}
+                    <span>{opt.label}</span>
+                    <span
+                      className={cn(
+                        'text-[10px] font-bold tabular-nums',
+                        active ? 'text-[#4946D6]' : 'text-white/50'
+                      )}
+                    >
+                      +{formatPts(ptsPer15)}/15m
+                    </span>
                   </button>
                 )
               })}
@@ -304,6 +322,16 @@ export function AdhocSection({
                 : isMine
                   ? 'Your Turn'
                   : `${displayPerson(task.plannedFor, viewerId)}'s Turn`
+            const taskDiff: AdhocDifficulty = task.difficulty ?? 'standard'
+            const taskFriction = scoringConfig.adhocDifficultyFriction[taskDiff]
+            const ptsPer15 = scoringConfig.adhocPointsPer15m * taskFriction
+            const loggedPts = records.reduce(
+              (sum, r) => sum + (r.minutes / 15) * ptsPer15,
+              0
+            )
+            const scoreBadge = hasRecords
+              ? `+${formatPts(loggedPts)} pts`
+              : `+${formatPts(ptsPer15)}/15m`
 
             return (
               <div
@@ -342,6 +370,23 @@ export function AdhocSection({
                       >
                         {task.title}
                       </span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums',
+                          isExpanded || (isMine && !hasRecords)
+                            ? 'bg-white/15 text-[#B8F34E]'
+                            : allApproved
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-white/80 text-[#4946D6]'
+                        )}
+                      >
+                        {scoreBadge}
+                      </span>
+                      {!hasRecords && task.carriedOverFrom && (
+                        <span className="rounded-full bg-[#FF7A21] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                          From {formatShortDate(task.carriedOverFrom)}
+                        </span>
+                      )}
                       {!hasRecords && (
                         <span
                           className={cn(
@@ -375,7 +420,9 @@ export function AdhocSection({
                           ? 'Approved • Tap for details'
                           : hasRecords
                             ? 'Pending peer approval • Tap to manage'
-                            : `Planned by ${displayPerson(task.createdBy, viewerId)}`}
+                            : task.carriedOverFrom
+                              ? `Carried over from ${formatShortDate(task.carriedOverFrom)} • Planned by ${displayPerson(task.createdBy, viewerId)}`
+                              : `Planned by ${displayPerson(task.createdBy, viewerId)}`}
                     </div>
                   </div>
 
@@ -416,6 +463,9 @@ export function AdhocSection({
                         eligiblePool={ALL_THREE}
                         viewerId={viewerId}
                         preferredPerson={task.plannedFor ?? undefined}
+                        scoreForMinutes={(minsEach, count) =>
+                          (minsEach / 15) * ptsPer15 * Math.max(1, count)
+                        }
                         onSubmit={(people, mins) => {
                           onAddLogs(task.id, people, mins)
                           setExpandedId(null)

@@ -166,6 +166,8 @@ export interface ScoringConfig {
 export interface AdhocTask {
   id: string
   dateKey: string
+  /** Original planned date when auto-carried over to a newer day */
+  carriedOverFrom?: string
   title: string
   /** null = anyone can pick it up */
   plannedFor: FlatmateId | null

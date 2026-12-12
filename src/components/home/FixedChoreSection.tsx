@@ -1,9 +1,19 @@
 import { Bath, CalendarClock, Sofa, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { displayPerson, formatShortDate } from '../../data/initialChores'
+import {
+  effectiveRuleScore,
+  formatPts,
+  getFixedChoreRule,
+} from '../../data/scoringConfig'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
-import type { FixedChore, FixedZone, FlatmateId } from '../../types/chores'
+import type {
+  FixedChore,
+  FixedZone,
+  FlatmateId,
+  ScoringConfig,
+} from '../../types/chores'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
 import { InlineEffortLogger } from './InlineEffortLogger'
@@ -53,6 +63,7 @@ const ZONE_META: Record<
   interface FixedChoreSectionProps {
     zone: FixedZone
     viewerId: FlatmateId
+    scoringConfig: ScoringConfig
     open: boolean
     onToggleOpen: () => void
     chores: FixedChore[]
@@ -72,6 +83,7 @@ const ZONE_META: Record<
   export function FixedChoreSection({
     zone,
     viewerId,
+    scoringConfig,
     open,
     onToggleOpen,
     chores,
@@ -153,6 +165,9 @@ const ZONE_META: Record<
                 const isMine = chore.assignedTo === viewerId
                 const isExpanded = expandedChoreId === chore.id
                 const assigneeLabel = displayPerson(chore.assignedTo, viewerId)
+                const chorePts = effectiveRuleScore(
+                  getFixedChoreRule(scoringConfig, chore.id)
+                )
 
                 return (
                   <div
@@ -190,6 +205,19 @@ const ZONE_META: Record<
                             )}
                           >
                             {chore.title}
+                          </span>
+
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums',
+                              isExpanded || (isMine && !hasRecords)
+                                ? 'bg-white/15 text-[#B8F34E]'
+                                : allApproved
+                                  ? 'bg-[#DCFCE7] text-[#15803D]'
+                                  : 'bg-white/80 text-[#4946D6]'
+                            )}
+                          >
+                            +{formatPts(chorePts)} pts
                           </span>
 
                           {!hasRecords && (
@@ -275,6 +303,7 @@ const ZONE_META: Record<
                             eligiblePool={chore.eligiblePool}
                             viewerId={viewerId}
                             preferredPerson={chore.assignedTo}
+                            scoreForMinutes={() => chorePts}
                             onSubmit={(people, mins) => {
                               onAddChoreLogs(chore.id, people, mins)
                               setExpandedChoreId(null)
@@ -313,6 +342,9 @@ const ZONE_META: Record<
                 const isExpanded = expandedChoreId === chore.id
                 const assigneeLabel = displayPerson(chore.assignedTo, viewerId)
                 const isMineLater = chore.assignedTo === viewerId
+                const chorePts = effectiveRuleScore(
+                  getFixedChoreRule(scoringConfig, chore.id)
+                )
 
                 return (
                   <div
@@ -333,13 +365,25 @@ const ZONE_META: Record<
                       className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
                     >
                       <div className="min-w-0">
-                        <div
-                          className={cn(
-                            'text-sm font-bold tracking-tight',
-                            isExpanded ? 'text-white' : 'text-[#2B2A3A]'
-                          )}
-                        >
-                          {chore.title}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={cn(
+                              'text-sm font-bold tracking-tight',
+                              isExpanded ? 'text-white' : 'text-[#2B2A3A]'
+                            )}
+                          >
+                            {chore.title}
+                          </span>
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums',
+                              isExpanded
+                                ? 'bg-white/15 text-[#B8F34E]'
+                                : 'bg-white text-[#4946D6]'
+                            )}
+                          >
+                            +{formatPts(chorePts)} pts
+                          </span>
                         </div>
                         <div
                           className={cn(
@@ -376,6 +420,7 @@ const ZONE_META: Record<
                       <InlineEffortLogger
                         eligiblePool={chore.eligiblePool}
                         viewerId={viewerId}
+                        scoreForMinutes={() => chorePts}
                         contextHint={`Exception: scheduled for ${formatShortDate(chore.scheduledDate)} (${assigneeLabel}) — logging early`}
                         onSubmit={(people, mins) => {
                           onAddChoreLogs(chore.id, people, mins)

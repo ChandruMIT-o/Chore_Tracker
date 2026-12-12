@@ -337,7 +337,10 @@ export function computeBalanceSummary(params: {
     for (const s of dayState.sessions) {
       for (const e of s.eaters) dayEatersSet.add(e)
     }
-    const dayEaters = dayEatersSet.size > 0 ? Array.from(dayEatersSet) : [...ALL_THREE]
+    const dayEaters =
+      dayEatersSet.size > 0
+        ? Array.from(dayEatersSet)
+        : activePoolOn(ALL_THREE, dateKey)
 
     for (const session of dayState.sessions) {
       const eaterCount = session.eaters.length
@@ -505,7 +508,12 @@ export function computeBalanceSummary(params: {
     s.earned = roundPts(s.earned)
     s.expected = roundPts(s.expected)
     s.net = roundPts(s.earned - s.expected)
-    s.fairnessPct = s.expected > 0 ? Math.round((s.earned / s.expected) * 100) : 100
+    s.fairnessPct =
+      s.expected > 0
+        ? Math.round((s.earned / s.expected) * 100)
+        : s.earned > 0
+          ? Math.round(100 + s.earned)
+          : 100
     s.pendingPoints = roundPts(s.pendingPoints)
     s.byZone = {
       kitchen: roundPts(s.byZone.kitchen),
@@ -524,8 +532,8 @@ export function computeBalanceSummary(params: {
   bathroomPool.totalPoints = roundPts(bathroomPool.totalPoints)
 
   const ranked = ALL_THREE.map((id) => stats[id]).sort((a, b) => {
-    if (b.fairnessPct !== a.fairnessPct) return b.fairnessPct - a.fairnessPct
-    return b.net - a.net
+    if (b.net !== a.net) return b.net - a.net
+    return b.fairnessPct - a.fairnessPct
   })
 
   activity.sort((a, b) => b.loggedAt.localeCompare(a.loggedAt))

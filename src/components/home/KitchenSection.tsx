@@ -17,18 +17,30 @@ import {
   DAILY_CLEANUP_DEFS,
   MEAL_OPTIONS,
   SESSION_TASK_DEFS,
+  addDays,
   formatDuration,
   formatEatersList,
+  formatShortDate,
+  parseDateKey,
+  toDateKey,
 } from '../../data/initialChores'
+import {
+  cookTimeMultiplier,
+  effectiveRuleScore,
+  formatPts,
+  roundPts,
+} from '../../data/scoringConfig'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import type {
+  CookSession,
   DailyCleanupKind,
   DailyKitchenState,
   EffortRecord,
   FlatmateId,
   MealKind,
+  ScoringConfig,
   SessionTaskKind,
 } from '../../types/chores'
 import { FlatmatePicker } from '../ui/FlatmatePicker'
@@ -52,12 +64,23 @@ function MealIcon({ meal, className }: { meal: MealKind; className?: string }) {
 
 interface KitchenSectionProps {
   viewerId: FlatmateId
+  scoringConfig: ScoringConfig
+  selectedDateKey: string
+  todayKey: string
+  kitchenByDate: Record<string, DailyKitchenState>
   open: boolean
   onToggleOpen: () => void
   dayState: DailyKitchenState
   onAddSession: (meal: MealKind, eaters: FlatmateId[]) => void
   onRemoveSession: (sessionId: string) => void
   onAddSessionTaskLogs: (
+    sessionId: string,
+    taskId: SessionTaskKind,
+    contributors: FlatmateId[],
+    minutesEach: number
+  ) => void
+  onAddSessionTaskLogsForDate: (
+    dateKey: string,
     sessionId: string,
     taskId: SessionTaskKind,
     contributors: FlatmateId[],
@@ -79,6 +102,12 @@ interface KitchenSectionProps {
     contributors: FlatmateId[],
     minutesEach: number
   ) => void
+  onAddDailyCleanupLogsForDate: (
+    dateKey: string,
+    taskId: DailyCleanupKind,
+    contributors: FlatmateId[],
+    minutesEach: number
+  ) => void
   onUpdateDailyCleanupRecord: (
     taskId: DailyCleanupKind,
     recordId: string,
@@ -88,17 +117,41 @@ interface KitchenSectionProps {
   onToggleClosetManual: () => void
 }
 
+type CarriedOverKitchenItem =
+  | {
+      kind: 'session_dishwash'
+      key: string
+      sourceDateKey: string
+      session: CookSession
+    }
+  | {
+      kind: 'daily_cleanup'
+      key: string
+      sourceDateKey: string
+      taskId: DailyCleanupKind
+      title: string
+      note: string
+    }
+
+const CARRYOVER_LOOKBACK_DAYS = 7
+
 export function KitchenSection({
   viewerId,
+  scoringConfig,
+  selectedDateKey,
+  todayKey,
+  kitchenByDate,
   open,
   onToggleOpen,
   dayState,
   onAddSession,
   onRemoveSession,
   onAddSessionTaskLogs,
+  onAddSessionTaskLogsForDate,
   onUpdateSessionTaskRecord,
   onRemoveSessionTaskRecord,
   onAddDailyCleanupLogs,
+  onAddDailyCleanupLogsForDate,
   onUpdateDailyCleanupRecord,
   onRemoveDailyCleanupRecord,
   onToggleClosetManual,
@@ -111,6 +164,68 @@ export function KitchenSection({
 
   const { sessions, dailyCleanup, closetHasItems } = dayState
   const hasCookSessions = sessions.length > 0
+
+  // Carry over unfinished kitchen cleanups (e.g., dishwashing from a past cook session,
+  // or missed kitchen top / floor / drying closet) onto Today once the previous day ends.
+  const carriedOverItems = useMemo<CarriedOverKitchenItem[]>(() => {
+    if (selectedDateKey !== todayKey) return []
+    const todayDate = parseDateKey(todayKey)
+    const pastKeys: string[] = []
+    for (let d = 1; d <= CARRYOVER_LOOKBACK_DAYS; d += 1) {
+      pastKeys.push(toDateKey(addDays(todayDate, -d)))
+    }
+
+    const items: CarriedOverKitchenItem[] = []
+
+    // 1. Unfinished dishwashing from past cook sessions where cooking actually happened
+    for (const dKey of pastKeys) {
+      const pastDay = kitchenByDate[dKey]
+      if (!pastDay) continue
+      for (const s of pastDay.sessions) {
+        const hadCooking =
+          (s.tasks.prep?.length ?? 0) > 0 || (s.tasks.infrared?.length ?? 0) > 0
+        const hasDishwash = (s.tasks.dishwashing?.length ?? 0) > 0
+        if (hadCooking && !hasDishwash) {
+          items.push({
+            kind: 'session_dishwash',
+            key: `carry:dish:${dKey}:${s.id}`,
+            sourceDateKey: dKey,
+            session: s,
+          })
+        }
+      }
+    }
+
+    // 2. Most recent unfinished daily cleanup (top / floor / drying closet)
+    for (const def of DAILY_CLEANUP_DEFS) {
+      if ((dailyCleanup[def.id]?.length ?? 0) > 0) continue
+      for (const dKey of pastKeys) {
+        const pastDay = kitchenByDate[dKey]
+        if (!pastDay) continue
+        if ((pastDay.dailyCleanup[def.id]?.length ?? 0) > 0) break
+        const required = def.requiresClosetItems
+          ? pastDay.closetHasItems
+          : pastDay.sessions.length > 0
+        if (required) {
+          items.push({
+            kind: 'daily_cleanup',
+            key: `carry:daily:${dKey}:${def.id}`,
+            sourceDateKey: dKey,
+            taskId: def.id,
+            title: def.title,
+            note: def.note,
+          })
+          break
+        }
+      }
+    }
+
+    return items
+  }, [selectedDateKey, todayKey, kitchenByDate, dailyCleanup])
+
+  const hasCarriedDishwash = carriedOverItems.some(
+    (item) => item.kind === 'session_dishwash'
+  )
 
   const orderedMates = useMemo(
     () => [viewerId, ...ALL_THREE.filter((id) => id !== viewerId)],
@@ -178,9 +293,12 @@ export function KitchenSection({
   if (hasRejectedForViewer) {
     attentionState = 'urgent-me'
     attentionLabel = 'Needs fix'
-  } else if (pendingDishwash) {
+  } else if (pendingDishwash || hasCarriedDishwash) {
     attentionState = 'urgent-me'
-    attentionLabel = 'Dishwash open'
+    attentionLabel = hasCarriedDishwash ? 'Dishwash overdue' : 'Dishwash open'
+  } else if (carriedOverItems.length > 0) {
+    attentionState = 'attention'
+    attentionLabel = `${carriedOverItems.length} carried over`
   } else if (closetNeedsEmptying) {
     attentionState = 'attention'
     attentionLabel = 'Closet full'
@@ -206,6 +324,116 @@ export function KitchenSection({
       attentionState={attentionState}
       attentionLabel={attentionLabel}
     >
+      {/* Carried Over Unfinished Kitchen Cleanups from Previous Days */}
+      {carriedOverItems.length > 0 && (
+        <div className="rounded-[26px] bg-[#FFF5EB] p-3.5 space-y-2 border border-[#FFD6AD]">
+          <div className="flex items-center justify-between px-1.5 pb-0.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#B84A00]">
+              <Flame className="h-3.5 w-3.5 text-[#FF7A21]" />
+              Carried Over ({carriedOverItems.length})
+            </span>
+            <span className="text-[10px] font-bold text-[#B84A00]/75">
+              Unfinished from earlier
+            </span>
+          </div>
+
+          <div className="space-y-1.5">
+            {carriedOverItems.map((item) => {
+              const isExpanded = expandedRowKey === item.key
+
+              if (item.kind === 'session_dishwash') {
+                const mealLabel =
+                  MEAL_OPTIONS.find((m) => m.id === item.session.meal)?.label ??
+                  item.session.meal
+                const eaterCount = item.session.eaters.length
+                const isSoloExcluded =
+                  eaterCount <= 1 && !scoringConfig.countSoloMeals
+                const rule = scoringConfig.sessionTasks.dishwashing
+                const eaterMult = roundPts(
+                  1 + scoringConfig.cookEaterStep * Math.max(0, eaterCount - 1)
+                )
+                const calcScore = (minsEach: number, count: number) =>
+                  isSoloExcluded
+                    ? 0
+                    : rule.points *
+                      rule.friction *
+                      eaterMult *
+                      cookTimeMultiplier(minsEach * Math.max(1, count))
+                const scoreBadge = isSoloExcluded
+                  ? '0 pts (solo)'
+                  : `~+${formatPts(calcScore(30, 1))} pts`
+
+                return (
+                  <KitchenItemRow
+                    key={item.key}
+                    title="Dishwashing"
+                    subtitle={`${mealLabel} • Eaters: ${formatEatersList(item.session.eaters, viewerId)}`}
+                    highlightBadge={`From ${formatShortDate(item.sourceDateKey)}`}
+                    scoreBadge={scoreBadge}
+                    scoreForMinutes={calcScore}
+                    viewerId={viewerId}
+                    records={[]}
+                    eligiblePool={item.session.eaters}
+                    isExpanded={isExpanded}
+                    onToggleExpand={() =>
+                      setExpandedRowKey((prev) =>
+                        prev === item.key ? null : item.key
+                      )
+                    }
+                    onAddContributors={(people, mins) => {
+                      onAddSessionTaskLogsForDate(
+                        item.sourceDateKey,
+                        item.session.id,
+                        'dishwashing',
+                        people,
+                        mins
+                      )
+                      setExpandedRowKey(null)
+                    }}
+                    onUpdateRecord={() => {}}
+                    onRemoveRecord={() => {}}
+                  />
+                )
+              }
+
+              const cleanupPts = effectiveRuleScore(
+                scoringConfig.dailyCleanup[item.taskId]
+              )
+              return (
+                <KitchenItemRow
+                  key={item.key}
+                  title={item.title}
+                  subtitle={item.note}
+                  highlightBadge={`From ${formatShortDate(item.sourceDateKey)}`}
+                  scoreBadge={`+${formatPts(cleanupPts)} pts`}
+                  scoreForMinutes={() => cleanupPts}
+                  viewerId={viewerId}
+                  records={[]}
+                  eligiblePool={ALL_THREE}
+                  isExpanded={isExpanded}
+                  onToggleExpand={() =>
+                    setExpandedRowKey((prev) =>
+                      prev === item.key ? null : item.key
+                    )
+                  }
+                  onAddContributors={(people, mins) => {
+                    onAddDailyCleanupLogsForDate(
+                      item.sourceDateKey,
+                      item.taskId,
+                      people,
+                      mins
+                    )
+                    setExpandedRowKey(null)
+                  }}
+                  onUpdateRecord={() => {}}
+                  onRemoveRecord={() => {}}
+                />
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Empty Initial State OR Top "+ Cook Session" Trigger */}
       {!hasCookSessions && !creatorOpen ? (
         <div className="rounded-[24px] bg-[#F5F4FA] p-5 text-center space-y-3">
@@ -401,6 +629,29 @@ export function KitchenSection({
                   const records = session.tasks[taskDef.id] ?? []
                   const isExpanded = expandedRowKey === rowKey
                   const eligible = taskDef.eatersOnly ? session.eaters : ALL_THREE
+                  const eaterCount = session.eaters.length
+                  const isSoloExcluded =
+                    eaterCount <= 1 && !scoringConfig.countSoloMeals
+                  const rule = scoringConfig.sessionTasks[taskDef.id]
+                  const eaterMult = roundPts(
+                    1 + scoringConfig.cookEaterStep * Math.max(0, eaterCount - 1)
+                  )
+                  const calcSessionScore = (minsEach: number, count: number) =>
+                    isSoloExcluded
+                      ? 0
+                      : rule.points *
+                        rule.friction *
+                        eaterMult *
+                        cookTimeMultiplier(minsEach * Math.max(1, count))
+                  const loggedMins = records.reduce(
+                    (sum, r) => sum + Math.max(1, r.minutes),
+                    0
+                  )
+                  const scoreBadge = isSoloExcluded
+                    ? '0 pts (solo)'
+                    : records.length > 0
+                      ? `+${formatPts(calcSessionScore(loggedMins, 1))} pts`
+                      : `~+${formatPts(calcSessionScore(30, 1))} pts`
 
                   return (
                     <KitchenItemRow
@@ -411,6 +662,8 @@ export function KitchenSection({
                           ? `Eaters cleanup: ${formatEatersList(session.eaters, viewerId)}`
                           : taskDef.note
                       }
+                      scoreBadge={scoreBadge}
+                      scoreForMinutes={calcSessionScore}
                       viewerId={viewerId}
                       records={records}
                       eligiblePool={eligible}
@@ -475,6 +728,7 @@ export function KitchenSection({
               const closetReady =
                 Boolean(def.requiresClosetItems) && closetHasItems && !hasRecords
               const isExpanded = expandedRowKey === rowKey
+              const cleanupPts = effectiveRuleScore(scoringConfig.dailyCleanup[def.id])
 
               return (
                 <KitchenItemRow
@@ -483,6 +737,8 @@ export function KitchenSection({
                   subtitle={
                     lockedCloset ? 'Unlocks once dishwashing fills closet' : def.note
                   }
+                  scoreBadge={`+${formatPts(cleanupPts)} pts`}
+                  scoreForMinutes={() => cleanupPts}
                   viewerId={viewerId}
                   records={records}
                   eligiblePool={ALL_THREE}
@@ -516,6 +772,8 @@ export function KitchenSection({
 function KitchenItemRow({
   title,
   subtitle,
+  scoreBadge,
+  scoreForMinutes,
   viewerId,
   records,
   eligiblePool,
@@ -529,6 +787,8 @@ function KitchenItemRow({
 }: {
   title: string
   subtitle: string
+  scoreBadge?: string
+  scoreForMinutes?: (minutesEach: number, contributorCount: number) => number
   viewerId: FlatmateId
   records: EffortRecord[]
   eligiblePool: FlatmateId[]
@@ -588,6 +848,20 @@ function KitchenItemRow({
             >
               {title}
             </span>
+            {scoreBadge && (
+              <span
+                className={cn(
+                  'rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums',
+                  isExpanded
+                    ? 'bg-[#B8F34E]/20 text-[#B8F34E]'
+                    : allApproved
+                      ? 'bg-[#DCFCE7] text-[#15803D]'
+                      : 'bg-[#ECEBFF] text-[#4946D6]'
+                )}
+              >
+                {scoreBadge}
+              </span>
+            )}
             {highlightBadge && !isExpanded && (
               <span className="rounded-full bg-[#FF7A21] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
                 {highlightBadge}
@@ -644,6 +918,7 @@ function KitchenItemRow({
           <InlineEffortLogger
             eligiblePool={eligiblePool}
             viewerId={viewerId}
+            scoreForMinutes={scoreForMinutes}
             onSubmit={onAddContributors}
           />
         )}

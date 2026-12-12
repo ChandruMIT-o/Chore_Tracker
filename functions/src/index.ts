@@ -1,4 +1,5 @@
 /* eslint-disable require-jsdoc */
+import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import {getFirestore} from "firebase-admin/firestore";
 import {setGlobalOptions} from "firebase-functions/v2";
@@ -26,12 +27,42 @@ const MATE_NAMES: Record<FlatmateId, string> = {
   somil: "Somil",
   mandar: "Mandar",
 };
+const AUTH_EMAIL_DOMAIN = "flatsync.local";
 
 function isFlatmateId(value: unknown): value is FlatmateId {
   return (
     typeof value === "string" &&
     VALID_MATES.includes(value as FlatmateId)
   );
+}
+
+function flatmateEmail(id: FlatmateId): string {
+  return `${id}@${AUTH_EMAIL_DOMAIN}`;
+}
+
+function flatmateFromEmail(email: string | undefined): FlatmateId | null {
+  if (!email) return null;
+  const lower = email.toLowerCase();
+  for (const id of VALID_MATES) {
+    if (lower === flatmateEmail(id)) return id;
+  }
+  return null;
+}
+
+function hashRecoveryWord(word: string, salt: string): string {
+  const normalized = word.trim().toLowerCase();
+  return crypto.scryptSync(normalized, salt, 32).toString("hex");
+}
+
+function verifyRecoveryWord(
+  word: string,
+  salt: string,
+  expectedHex: string
+): boolean {
+  const derived = Buffer.from(hashRecoveryWord(word, salt), "hex");
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
 }
 
 interface StoredDayOff {
@@ -157,14 +188,10 @@ export const sendNudgePush = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Message body is required.");
   }
 
-  // Verify caller is actually the claimed owner of `from` (blocks other apps)
-  const flatSnap = await flatsyncDb().collection("flats").doc("main").get();
-  if (flatSnap.exists) {
-    const claims = (flatSnap.data() as StoredFlatDoc).claimedProfiles ?? {};
-    const claimedUid = claims[from]?.uid;
-    if (claimedUid && claimedUid !== request.auth.uid) {
-      throw new HttpsError("permission-denied", "Profile belongs to another.");
-    }
+  // Verify caller is authenticated as `from`
+  const callerMate = flatmateFromEmail(request.auth.token.email);
+  if (callerMate !== from) {
+    throw new HttpsError("permission-denied", "Profile belongs to another.");
   }
 
   const cleanBody = body.trim().slice(0, 120);
@@ -258,3 +285,176 @@ export const dailyChoreReminder = onSchedule(
     }
   }
 );
+
+/**
+ * Returns whether each of the 3 fixed FlatSync usernames already has a
+ * password created and whether a recovery word is configured.
+ */
+export const flatsyncAuthStatus = onCall(async () => {
+  const db = flatsyncDb();
+  const accounts: Record<
+    FlatmateId,
+    {hasPassword: boolean; hasRecovery: boolean}
+  > = {
+    chandru: {hasPassword: false, hasRecovery: false},
+    somil: {hasPassword: false, hasRecovery: false},
+    mandar: {hasPassword: false, hasRecovery: false},
+  };
+
+  await Promise.all(
+    VALID_MATES.map(async (id) => {
+      let hasPassword = false;
+      try {
+        await admin.auth().getUserByEmail(flatmateEmail(id));
+        hasPassword = true;
+      } catch (err) {
+        const code = (err as {code?: string})?.code;
+        if (code !== "auth/user-not-found") {
+          logger.warn("flatsyncAuthStatus lookup error", {id, code});
+        }
+      }
+
+      let hasRecovery = false;
+      if (hasPassword) {
+        const authDoc = await db.collection("flatsyncAuth").doc(id).get();
+        hasRecovery = Boolean(authDoc.exists && authDoc.data()?.recoveryHash);
+      }
+
+      accounts[id] = {hasPassword, hasRecovery};
+    })
+  );
+
+  return {accounts};
+});
+
+/**
+ * Saves or updates the signed-in flatmate's hashed recovery word so they can
+ * self-service reset their password if forgotten.
+ */
+export const flatsyncSaveRecovery = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Sign-in required.");
+  }
+
+  const mateId = flatmateFromEmail(request.auth.token.email);
+  if (!mateId) {
+    throw new HttpsError("permission-denied", "Not a FlatSync account.");
+  }
+
+  const {recoveryWord} = (request.data ?? {}) as {recoveryWord?: unknown};
+  if (typeof recoveryWord !== "string" || recoveryWord.trim().length < 2) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Recovery word must be at least 2 characters."
+    );
+  }
+
+  const salt = crypto.randomBytes(16).toString("hex");
+  const recoveryHash = hashRecoveryWord(recoveryWord, salt);
+
+  await flatsyncDb().collection("flatsyncAuth").doc(mateId).set({
+    flatmateId: mateId,
+    recoverySalt: salt,
+    recoveryHash,
+    updatedAt: new Date().toISOString(),
+  });
+
+  return {ok: true};
+});
+
+/**
+ * Self-service Forgot Password reset using the flatmate's saved recovery word.
+ */
+export const flatsyncResetPassword = onCall(async (request) => {
+  const {flatmateId, recoveryWord, newPassword} = (request.data ?? {}) as {
+    flatmateId?: unknown;
+    recoveryWord?: unknown;
+    newPassword?: unknown;
+  };
+
+  if (!isFlatmateId(flatmateId)) {
+    throw new HttpsError("invalid-argument", "Invalid username.");
+  }
+  if (typeof recoveryWord !== "string" || recoveryWord.trim().length < 2) {
+    throw new HttpsError("invalid-argument", "Enter your recovery word.");
+  }
+  if (typeof newPassword !== "string" || newPassword.length < 6) {
+    throw new HttpsError(
+      "invalid-argument",
+      "New password must be at least 6 characters."
+    );
+  }
+
+  const authSnap = await flatsyncDb()
+    .collection("flatsyncAuth")
+    .doc(flatmateId)
+    .get();
+  if (!authSnap.exists) {
+    throw new HttpsError(
+      "failed-precondition",
+      "No recovery word set. Ask Chandru to reset your account in Settings."
+    );
+  }
+
+  const data = authSnap.data() as {
+    recoverySalt?: string;
+    recoveryHash?: string;
+  };
+  if (
+    !data.recoverySalt ||
+    !data.recoveryHash ||
+    !verifyRecoveryWord(recoveryWord, data.recoverySalt, data.recoveryHash)
+  ) {
+    throw new HttpsError("permission-denied", "Incorrect recovery word.");
+  }
+
+  try {
+    const userRecord = await admin
+      .auth()
+      .getUserByEmail(flatmateEmail(flatmateId));
+    await admin.auth().updateUser(userRecord.uid, {password: newPassword});
+    logger.info("flatsyncResetPassword succeeded", {flatmateId});
+    return {ok: true};
+  } catch (err) {
+    logger.warn("flatsyncResetPassword failed", {flatmateId, err});
+    throw new HttpsError("not-found", "Account not found.");
+  }
+});
+
+/**
+ * Admin-only (Chandru): resets a flatmate's password account so they can
+ * create a fresh password on next open. Keeps all Firestore chore data intact.
+ */
+export const flatsyncAdminResetAccount = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Sign-in required.");
+  }
+  if (flatmateFromEmail(request.auth.token.email) !== "chandru") {
+    throw new HttpsError(
+      "permission-denied",
+      "Only Chandru can reset accounts."
+    );
+  }
+
+  const {targetId} = (request.data ?? {}) as {targetId?: unknown};
+  if (!isFlatmateId(targetId) || targetId === "chandru") {
+    throw new HttpsError("invalid-argument", "Invalid target flatmate.");
+  }
+
+  try {
+    const userRecord = await admin
+      .auth()
+      .getUserByEmail(flatmateEmail(targetId));
+    await admin.auth().deleteUser(userRecord.uid);
+  } catch (err) {
+    const code = (err as {code?: string})?.code;
+    if (code !== "auth/user-not-found") {
+      logger.warn("flatsyncAdminResetAccount delete error", {targetId, code});
+      throw new HttpsError("internal", "Could not reset account.");
+    }
+  }
+
+  await flatsyncDb().collection("flatsyncAuth").doc(targetId).delete();
+  logger.info("flatsyncAdminResetAccount completed", {targetId});
+  return {ok: true};
+});

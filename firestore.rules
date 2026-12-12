@@ -15,7 +15,7 @@ rules_version = '2';
 //   - dayOffs: list (required, max 100 items) - array of DayOff objects
 //   - notifications: list (required, max 60 items) - array of AppNotification objects
 //   - reminderSettings: map (required) - { enabled: bool, time: string }
-//   - claimedProfiles: map (required) - flatmateId -> { uid: string, claimedAt: string }
+//   - claimedProfiles: map (optional/legacy, preserved as-is) - flatmateId -> metadata
 //   - updatedAt: string (required, max 64 chars) - ISO timestamp
 //
 // Collection: fcmTokens
@@ -24,6 +24,14 @@ rules_version = '2';
 //   - flatmateId: string (required, matches doc ID)
 //   - tokens: list (required, max 10 device tokens per flatmate)
 //   - updatedAt: string (required, max 64 chars) - ISO timestamp
+//
+// Collection: flatsyncAuth (Cloud Functions Admin SDK ONLY — no client access)
+// Document ID: flatmateId ("chandru" | "somil" | "mandar")
+// Fields:
+//   - flatmateId: string
+//   - recoverySalt: string
+//   - recoveryHash: string
+//   - updatedAt: string
 //
 // ===============================================================
 
@@ -40,6 +48,22 @@ service cloud.firestore {
 
     function isValidFlatmateId(id) {
       return id in ['chandru', 'somil', 'mandar'];
+    }
+
+    function isFlatSyncMember() {
+      return isAuthenticated()
+        && request.auth.token.email in [
+          'chandru@flatsync.local',
+          'somil@flatsync.local',
+          'mandar@flatsync.local'
+        ];
+    }
+
+    function flatmateIdFromAuth() {
+      return request.auth.token.email == 'chandru@flatsync.local' ? 'chandru'
+        : request.auth.token.email == 'somil@flatsync.local' ? 'somil'
+        : request.auth.token.email == 'mandar@flatsync.local' ? 'mandar'
+        : null;
     }
 
     function hasOnlyAllowedFields(allowed) {
@@ -70,59 +94,11 @@ service cloud.firestore {
         && data.reminderSettings is map
         && data.reminderSettings.enabled is bool
         && data.reminderSettings.time in ['09:00', '13:00', '19:00']
-        && data.claimedProfiles is map
-        && data.claimedProfiles.keys().hasOnly(['chandru', 'somil', 'mandar'])
+        && (!('claimedProfiles' in data) || (
+          data.claimedProfiles is map
+          && data.claimedProfiles.keys().hasOnly(['chandru', 'somil', 'mandar'])
+        ))
         && data.updatedAt is string && data.updatedAt.size() <= 64;
-    }
-
-    function isClaimedMember() {
-      return resource != null
-        && 'claimedProfiles' in resource.data
-        && (
-          ('chandru' in resource.data.claimedProfiles
-            && resource.data.claimedProfiles.chandru.uid == request.auth.uid)
-          || ('somil' in resource.data.claimedProfiles
-            && resource.data.claimedProfiles.somil.uid == request.auth.uid)
-          || ('mandar' in resource.data.claimedProfiles
-            && resource.data.claimedProfiles.mandar.uid == request.auth.uid)
-        );
-    }
-
-    function allThreeClaimed() {
-      return resource != null
-        && 'claimedProfiles' in resource.data
-        && 'chandru' in resource.data.claimedProfiles
-        && 'somil' in resource.data.claimedProfiles
-        && 'mandar' in resource.data.claimedProfiles;
-    }
-
-    function canAccessFlat() {
-      return resource == null || !allThreeClaimed() || isClaimedMember();
-    }
-
-    function isAdminUid() {
-      return 'claimedProfiles' in resource.data
-        && 'chandru' in resource.data.claimedProfiles
-        && resource.data.claimedProfiles.chandru.uid == request.auth.uid;
-    }
-
-    // Prevent another device from overwriting or deleting an already-claimed profile
-    // (Chandru's claimed device can release a slot for phone-switch recovery)
-    function preservesClaim(mate) {
-      let hadClaims = 'claimedProfiles' in resource.data;
-      let wasClaimed = hadClaims && (mate in resource.data.claimedProfiles);
-      let stillClaimed = mate in request.resource.data.claimedProfiles;
-      return !wasClaimed
-        || resource.data.claimedProfiles[mate].uid == request.auth.uid
-        || isAdminUid()
-        || (stillClaimed
-            && request.resource.data.claimedProfiles[mate].uid == resource.data.claimedProfiles[mate].uid);
-    }
-
-    function preservesAllClaims() {
-      return preservesClaim('chandru')
-        && preservesClaim('somil')
-        && preservesClaim('mandar');
     }
 
     function isValidFcmTokenDoc(flatmateId) {
@@ -139,35 +115,24 @@ service cloud.firestore {
     // ===============================================================
 
     match /flats/{flatId} {
-      allow read: if isAuthenticated()
-        && flatId == 'main'
-        && canAccessFlat();
-      allow create: if isAuthenticated()
+      allow read: if isFlatSyncMember() && flatId == 'main';
+      allow create, update: if isFlatSyncMember()
         && flatId == 'main'
         && isValidFlatState();
-      allow update: if isAuthenticated()
-        && flatId == 'main'
-        && canAccessFlat()
-        && isValidFlatState()
-        && preservesAllClaims();
       allow delete: if false;
     }
 
     match /fcmTokens/{flatmateId} {
-      allow read: if isAuthenticated()
+      allow read: if isFlatSyncMember()
         && isValidFlatmateId(flatmateId)
-        && (!exists(/databases/$(database)/documents/flats/main)
-            || !(flatmateId in get(/databases/$(database)/documents/flats/main).data.claimedProfiles)
-            || get(/databases/$(database)/documents/flats/main).data.claimedProfiles[flatmateId].uid == request.auth.uid);
-      allow create, update: if isAuthenticated()
-        && isValidFcmTokenDoc(flatmateId)
-        && (!exists(/databases/$(database)/documents/flats/main)
-            || !(flatmateId in get(/databases/$(database)/documents/flats/main).data.claimedProfiles)
-            || get(/databases/$(database)/documents/flats/main).data.claimedProfiles[flatmateId].uid == request.auth.uid);
+        && flatmateIdFromAuth() == flatmateId;
+      allow create, update: if isFlatSyncMember()
+        && flatmateIdFromAuth() == flatmateId
+        && isValidFcmTokenDoc(flatmateId);
       allow delete: if false;
     }
 
-    // Default deny everything else (dedicated `flatsync` database)
+    // Default deny everything else (including `flatsyncAuth`, which is Admin SDK only)
     match /{document=**} {
       allow read, write: if false;
     }

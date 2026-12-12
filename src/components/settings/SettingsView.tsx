@@ -1,6 +1,10 @@
 import {
+  Check,
   Flame,
+  KeyRound,
+  LifeBuoy,
   Lock,
+  LogOut,
   Minus,
   Plus,
   RotateCcw,
@@ -10,7 +14,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ALL_THREE,
   DAILY_CLEANUP_DEFS,
@@ -26,6 +30,14 @@ import {
   roundPts,
 } from '../../data/scoringConfig'
 import { SPRINGS } from '../../design-system/tokens'
+import {
+  adminResetFlatmateAccount,
+  changeFlatmatePassword,
+  fetchFlatSyncAuthStatus,
+  saveFlatmateRecoveryWord,
+  signOutFlatmate,
+  type FlatSyncAccountsMap,
+} from '../../lib/auth'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import { APP_VERSION } from '../../lib/version'
@@ -36,6 +48,7 @@ import type {
   TaskScoreRule,
 } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
+import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { SurfaceCard } from '../ui/SurfaceCard'
 
 type ChoreStore = ReturnType<typeof useChoreStore>
@@ -174,6 +187,109 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
   const [armedReset, setArmedReset] = useState(false)
   const [armedClear, setArmedClear] = useState(false)
   const [clearedToast, setClearedToast] = useState(false)
+
+  // Account & Security controls
+  const [pwOpen, setPwOpen] = useState(false)
+  const [currPw, setCurrPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [confirmPw, setConfirmPw] = useState('')
+  const [pwStatus, setPwStatus] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [pwSaving, setPwSaving] = useState(false)
+
+  const [recOpen, setRecOpen] = useState(false)
+  const [recDraft, setRecDraft] = useState('')
+  const [recStatus, setRecStatus] = useState<{ ok: boolean; msg: string } | null>(null)
+  const [recSaving, setRecSaving] = useState(false)
+
+  // Admin flatmate account reset status
+  const [accounts, setAccounts] = useState<FlatSyncAccountsMap | null>(null)
+  const [armedAccountReset, setArmedAccountReset] = useState<FlatmateId | null>(null)
+  const [resettingId, setResettingId] = useState<FlatmateId | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void fetchFlatSyncAuthStatus().then((res) => {
+      if (active) setAccounts(res)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleChangePassword = async () => {
+    setPwStatus(null)
+    if (!currPw) {
+      setPwStatus({ ok: false, msg: 'Enter your current password.' })
+      return
+    }
+    if (newPw.length < 6) {
+      setPwStatus({ ok: false, msg: 'New password must be at least 6 characters.' })
+      return
+    }
+    if (newPw !== confirmPw) {
+      setPwStatus({ ok: false, msg: 'New passwords do not match.' })
+      return
+    }
+    setPwSaving(true)
+    haptics.pop()
+    const res = await changeFlatmatePassword(currPw, newPw)
+    setPwSaving(false)
+    if (res.ok) {
+      setCurrPw('')
+      setNewPw('')
+      setConfirmPw('')
+      setPwStatus({ ok: true, msg: 'Password updated!' })
+    } else {
+      setPwStatus({ ok: false, msg: res.error ?? 'Could not update password.' })
+    }
+  }
+
+  const handleSaveRecovery = async () => {
+    setRecStatus(null)
+    if (recDraft.trim().length < 2) {
+      setRecStatus({ ok: false, msg: 'Recovery word must be at least 2 characters.' })
+      return
+    }
+    setRecSaving(true)
+    haptics.pop()
+    const res = await saveFlatmateRecoveryWord(recDraft)
+    setRecSaving(false)
+    if (res.ok) {
+      setRecDraft('')
+      setRecStatus({ ok: true, msg: 'Recovery word saved!' })
+      setAccounts((prev) =>
+        prev
+          ? { ...prev, [viewerId]: { ...prev[viewerId], hasRecovery: true } }
+          : prev
+      )
+    } else {
+      setRecStatus({ ok: false, msg: res.error ?? 'Could not save recovery word.' })
+    }
+  }
+
+  const handleAdminResetAccount = async (targetId: FlatmateId) => {
+    if (!isAdmin || targetId === 'chandru') return
+    if (armedAccountReset !== targetId) {
+      haptics.tick()
+      setArmedAccountReset(targetId)
+      window.setTimeout(() => {
+        setArmedAccountReset((curr) => (curr === targetId ? null : curr))
+      }, 3000)
+      return
+    }
+    setArmedAccountReset(null)
+    setResettingId(targetId)
+    haptics.pop()
+    const res = await adminResetFlatmateAccount(targetId)
+    setResettingId(null)
+    if (res.ok) {
+      setAccounts((prev) =>
+        prev
+          ? { ...prev, [targetId]: { hasPassword: false, hasRecovery: false } }
+          : prev
+      )
+    }
+  }
 
   const handleReset = () => {
     if (!isAdmin) return
@@ -560,20 +676,172 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
         </div>
       </SurfaceCard>
 
-      {/* 5. Claimed Devices (Chandru admin recovery) */}
+      {/* 5. Account & Security (All Flatmates) */}
+      <SurfaceCard className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <FlatmateAvatar id={viewerId} size="sm" />
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold text-[#111116]">
+                {FLATMATES[viewerId].name}
+              </div>
+              <div className="text-[11px] font-semibold text-[#646373]">
+                {accounts?.[viewerId]?.hasRecovery
+                  ? 'Password & recovery word active'
+                  : 'Signed in with password'}
+              </div>
+            </div>
+          </div>
+
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.94 }}
+            transition={SPRINGS.snappy}
+            onClick={() => {
+              haptics.tick()
+              void signOutFlatmate()
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#14141B] px-3.5 py-2 text-xs font-extrabold text-white"
+          >
+            <LogOut className="h-3.5 w-3.5 stroke-[2.4]" />
+            <span>Log Out</span>
+          </motion.button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              haptics.tick()
+              setPwStatus(null)
+              setRecOpen(false)
+              setPwOpen((prev) => !prev)
+            }}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold transition-colors',
+              pwOpen ? 'bg-[#14141B] text-white' : 'bg-[#F5F4FA] text-[#111116]'
+            )}
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>Change Password</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              haptics.tick()
+              setRecStatus(null)
+              setPwOpen(false)
+              setRecOpen((prev) => !prev)
+            }}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-extrabold transition-colors',
+              recOpen ? 'bg-[#14141B] text-white' : 'bg-[#F5F4FA] text-[#111116]'
+            )}
+          >
+            <LifeBuoy className="h-3.5 w-3.5" />
+            <span>Recovery Word</span>
+          </button>
+        </div>
+
+        <SmoothCollapse open={pwOpen}>
+          <div className="rounded-[22px] bg-[#F5F4FA] p-3.5 space-y-2.5">
+            <input
+              type="password"
+              placeholder="Current password"
+              value={currPw}
+              onChange={(e) => setCurrPw(e.target.value)}
+              className="w-full rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#111116] placeholder:text-[#646373]/60 focus:outline-none"
+            />
+            <input
+              type="password"
+              placeholder="New password (min 6 chars)"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+              className="w-full rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#111116] placeholder:text-[#646373]/60 focus:outline-none"
+            />
+            <input
+              type="password"
+              placeholder="Confirm new password"
+              value={confirmPw}
+              onChange={(e) => setConfirmPw(e.target.value)}
+              className="w-full rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#111116] placeholder:text-[#646373]/60 focus:outline-none"
+            />
+            {pwStatus && (
+              <div
+                className={cn(
+                  'flex items-center gap-1.5 text-[11px] font-extrabold',
+                  pwStatus.ok ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                )}
+              >
+                {pwStatus.ok && <Check className="h-3.5 w-3.5" />}
+                <span>{pwStatus.msg}</span>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={pwSaving}
+              onClick={() => void handleChangePassword()}
+              className="w-full rounded-full bg-[#5E5CE6] py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
+            >
+              {pwSaving ? 'Updating…' : 'Update Password'}
+            </button>
+          </div>
+        </SmoothCollapse>
+
+        <SmoothCollapse open={recOpen}>
+          <div className="rounded-[22px] bg-[#F5F4FA] p-3.5 space-y-2.5">
+            <p className="text-[11px] font-semibold text-[#646373]">
+              Used on the Forgot Password screen to reset your password anytime.
+            </p>
+            <input
+              type="text"
+              maxLength={40}
+              placeholder="Enter a memorable recovery word"
+              value={recDraft}
+              onChange={(e) => setRecDraft(e.target.value)}
+              className="w-full rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#111116] placeholder:text-[#646373]/60 focus:outline-none"
+            />
+            {recStatus && (
+              <div
+                className={cn(
+                  'flex items-center gap-1.5 text-[11px] font-extrabold',
+                  recStatus.ok ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                )}
+              >
+                {recStatus.ok && <Check className="h-3.5 w-3.5" />}
+                <span>{recStatus.msg}</span>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={recSaving}
+              onClick={() => void handleSaveRecovery()}
+              className="w-full rounded-full bg-[#5E5CE6] py-2.5 text-xs font-extrabold text-white disabled:opacity-50"
+            >
+              {recSaving ? 'Saving…' : 'Save Recovery Word'}
+            </button>
+          </div>
+        </SmoothCollapse>
+      </SurfaceCard>
+
+      {/* 6. Flatmate Accounts (Chandru admin password reset) */}
       {isAdmin && (
         <SurfaceCard className="p-4 space-y-3">
           <div>
-            <div className="text-sm font-extrabold text-[#111116]">Claimed Profiles</div>
+            <div className="text-sm font-extrabold text-[#111116]">Flatmate Accounts</div>
             <div className="text-[11px] font-semibold text-[#646373]">
-              Release a slot only if someone switches phones or clears browser data.
+              Reset a flatmate&apos;s password if they forgot it. All chore data stays intact.
             </div>
           </div>
 
           <div className="space-y-1.5">
             {ALL_THREE.map((id) => {
-              const claim = store.claimedProfiles[id]
+              const status = accounts?.[id]
               const isSelf = id === viewerId
+              const isArmed = armedAccountReset === id
+              const isBusy = resettingId === id
+
               return (
                 <div
                   key={id}
@@ -586,21 +854,36 @@ export function SettingsView({ viewerId, store }: SettingsViewProps) {
                         {FLATMATES[id].name}
                       </div>
                       <div className="text-[11px] font-semibold text-[#646373]">
-                        {claim ? (isSelf ? 'Locked to this device' : 'Claimed') : 'Unclaimed'}
+                        {!status
+                          ? 'Checking…'
+                          : status.hasPassword
+                            ? isSelf
+                              ? 'Your admin account'
+                              : status.hasRecovery
+                                ? 'Password & recovery set'
+                                : 'Password set'
+                            : 'No password set yet'}
                       </div>
                     </div>
                   </div>
 
-                  {claim && !isSelf && (
+                  {!isSelf && status?.hasPassword && (
                     <button
                       type="button"
-                      onClick={() => {
-                        haptics.tick()
-                        store.releaseProfileClaim(viewerId, id)
-                      }}
-                      className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-extrabold text-[#B91C1C] active:bg-[#FEE2E2]"
+                      disabled={isBusy}
+                      onClick={() => void handleAdminResetAccount(id)}
+                      className={cn(
+                        'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition-colors disabled:opacity-50',
+                        isArmed
+                          ? 'bg-[#EF4444] text-white'
+                          : 'bg-white text-[#B91C1C] active:bg-[#FEE2E2]'
+                      )}
                     >
-                      Release
+                      {isBusy
+                        ? 'Resetting…'
+                        : isArmed
+                          ? 'Tap to Confirm'
+                          : 'Reset Password'}
                     </button>
                   )}
                 </div>

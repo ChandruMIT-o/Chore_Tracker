@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app'
-import { getAuth, signInAnonymously, type User } from 'firebase/auth'
+import { getAuth, type User } from 'firebase/auth'
 import {
   initializeFirestore,
   getFirestore,
@@ -8,6 +8,7 @@ import {
   type Firestore,
 } from 'firebase/firestore'
 import { getFunctions } from 'firebase/functions'
+import type { FlatmateId } from '../types/chores'
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyA4VNt4lv12rpBdSbimakp2CfcfQ3T4G7I',
@@ -20,6 +21,7 @@ export const FIREBASE_CONFIG = {
 
 export const FIREBASE_REGION = 'asia-south1'
 export const FIRESTORE_DATABASE_ID = 'flatsync'
+export const FLATMATE_EMAIL_DOMAIN = 'flatsync.local'
 
 const app = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG)
 
@@ -44,22 +46,25 @@ export const db = dbInstance
 export const functions = getFunctions(app, FIREBASE_REGION)
 export { app as firebaseApp }
 
-let authPromise: Promise<User | null> | null = null
+export function flatmateToEmail(id: FlatmateId): string {
+  return `${id}@${FLATMATE_EMAIL_DOMAIN}`
+}
+
+export function emailToFlatmate(email: string | null | undefined): FlatmateId | null {
+  if (!email) return null
+  const lower = email.toLowerCase()
+  if (lower === `chandru@${FLATMATE_EMAIL_DOMAIN}`) return 'chandru'
+  if (lower === `somil@${FLATMATE_EMAIL_DOMAIN}`) return 'somil'
+  if (lower === `mandar@${FLATMATE_EMAIL_DOMAIN}`) return 'mandar'
+  return null
+}
 
 /**
- * Silently signs in anonymously so Firestore security rules can enforce
- * `request.auth != null` with zero login friction for the 3 flatmates.
+ * Returns the currently signed-in FlatSync user (after Firebase Auth restores session).
  */
-export function ensureSignedIn(): Promise<User | null> {
-  if (auth.currentUser) return Promise.resolve(auth.currentUser)
-  if (!authPromise) {
-    authPromise = signInAnonymously(auth)
-      .then((cred) => cred.user)
-      .catch((err) => {
-        console.warn('[FlatSync] Anonymous sign-in unavailable:', err?.code ?? err)
-        authPromise = null
-        return null
-      })
-  }
-  return authPromise
+export async function ensureSignedIn(): Promise<User | null> {
+  await auth.authStateReady()
+  const user = auth.currentUser
+  if (!user || !emailToFlatmate(user.email)) return null
+  return user
 }

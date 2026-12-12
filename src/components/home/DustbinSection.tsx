@@ -1,9 +1,14 @@
 import { Check, Flame, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { displayPerson } from '../../data/initialChores'
+import {
+  effectiveRuleScore,
+  formatPts,
+  getFixedChoreRule,
+} from '../../data/scoringConfig'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
-import type { FixedChore, FlatmateId } from '../../types/chores'
+import type { FixedChore, FlatmateId, ScoringConfig } from '../../types/chores'
 import { FlatmateAvatar } from '../ui/FlatmateAvatar'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
 import { CollapsibleSectionCard, type AttentionState } from './CollapsibleSectionCard'
@@ -11,6 +16,7 @@ import { RecordedEntryTray, RecordedSummaryBadge } from './RecordedEntryTray'
 
 interface DustbinSectionProps {
   viewerId: FlatmateId
+  scoringConfig: ScoringConfig
   open: boolean
   onToggleOpen: () => void
   chores: FixedChore[]
@@ -24,6 +30,7 @@ interface DustbinSectionProps {
 
 export function DustbinSection({
   viewerId,
+  scoringConfig,
   open,
   onToggleOpen,
   chores,
@@ -84,6 +91,9 @@ export function DustbinSection({
           const isExpanded = expandedId === chore.id
           const assigneeLabel = displayPerson(chore.assignedTo, viewerId)
           const defaultMins = chore.defaultMinutes ?? 5
+          const binPts = effectiveRuleScore(
+            getFixedChoreRule(scoringConfig, chore.id)
+          )
 
           return (
             <div
@@ -129,6 +139,18 @@ export function DustbinSection({
                         )}
                       >
                         {chore.title}
+                      </span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums',
+                          isExpanded || (isFlagged && isMine)
+                            ? 'bg-white/15 text-[#B8F34E]'
+                            : allApproved
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : 'bg-white text-[#4946D6]'
+                        )}
+                      >
+                        +{formatPts(binPts)} pts
                       </span>
                       {isFlagged && (
                         <span

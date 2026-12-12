@@ -1,0 +1,1 @@
+# Lets replace the current auth system with a proper username & password system. Where the usernames can remain as Chandru, Somil, Mandar, they click and create a password, if created, can use that to login, forget password option as well.

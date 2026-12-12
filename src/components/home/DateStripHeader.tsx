@@ -206,34 +206,32 @@ export function DateStripHeader({
         </div>
       )}
 
-      {/* Horizontal Swipeable Date Capsules (matching context\image copy 2.png) */}
+      {/* Horizontal Swipeable Date Capsules (pure CSS tap transform — zero Motion overhead) */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar px-3.5 py-0.5 snap-x snap-mandatory touch-pan-x">
         {monthDays.map((item) => {
           const isSelected = item.key === selectedKey
           const isToday = item.key === todayKey
 
           return (
-            <motion.button
+            <button
               key={item.key}
               ref={(el) => {
                 itemRefs.current[item.key] = el
               }}
               type="button"
-              whileTap={{ scale: 0.92 }}
-              transition={SPRINGS.snappy}
               onClick={() => {
                 haptics.tick()
                 onSelectDate(item.date)
               }}
               className={cn(
-                'snap-center flex shrink-0 flex-col items-center justify-between rounded-full px-2 pt-2.5 pb-2 min-w-[54px] h-[84px] transition-colors duration-100',
-                isSelected ? 'bg-[#E2E0FF]' : 'bg-[#EEF0FB]/90'
+                'snap-center flex shrink-0 flex-col items-center justify-between rounded-full px-2 pt-2.5 pb-2 min-w-[54px] h-[84px] transition-all duration-100 active:scale-[0.93]',
+                isSelected ? 'bg-[#E5E4F9]' : 'bg-[#F2F1EC]'
               )}
             >
               <span
                 className={cn(
                   'text-xs font-bold tracking-tight',
-                  isSelected ? 'text-[#111116]' : 'text-[#3A3952]/80'
+                  isSelected ? 'text-[#171821]' : 'text-[#55576B]'
                 )}
               >
                 {item.weekday}
@@ -243,15 +241,15 @@ export function DateStripHeader({
                 className={cn(
                   'flex h-10 w-10 items-center justify-center rounded-full text-sm font-extrabold tabular-nums transition-transform duration-100',
                   isSelected
-                    ? 'bg-[#14141B] text-white scale-105 shadow-md shadow-black/20'
+                    ? 'bg-[#171821] text-white scale-105 shadow-md shadow-[#171821]/20'
                     : isToday
-                      ? 'bg-white text-[#5E5CE6] ring-2 ring-[#5E5CE6]/45'
-                      : 'bg-white text-[#25243B]'
+                      ? 'bg-white text-[#5856D6] ring-2 ring-[#5856D6]/45'
+                      : 'bg-white text-[#252636]'
                 )}
               >
                 {item.dayNumber}
               </span>
-            </motion.button>
+            </button>
           )
         })}
       </div>

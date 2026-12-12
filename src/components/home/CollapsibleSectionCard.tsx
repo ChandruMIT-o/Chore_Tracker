@@ -1,7 +1,5 @@
 import { ChevronDown } from 'lucide-react'
-import { motion } from 'motion/react'
 import type { ReactNode } from 'react'
-import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 import { SmoothCollapse } from '../ui/SmoothCollapse'
@@ -37,8 +35,8 @@ export function CollapsibleSectionCard({
   return (
     <SurfaceCard
       className={cn(
-        'p-0 transition-colors',
-        attentionState === 'urgent-me' && 'ring-2 ring-[#5E5CE6]/35'
+        'p-0 transition-colors duration-150',
+        attentionState === 'urgent-me' && 'ring-1.5 ring-[#5856D6]/30'
       )}
     >
       {/* Tappable Collapsible Header */}
@@ -48,41 +46,34 @@ export function CollapsibleSectionCard({
           haptics.tick()
           onToggleOpen()
         }}
-        className="flex w-full items-center justify-between gap-3 p-5 text-left active:bg-[#111116]/[0.02]"
+        className="flex w-full items-center justify-between gap-3 p-4 sm:p-5 text-left active:bg-[#171821]/[0.025] transition-colors duration-75"
       >
         <div className="flex min-w-0 items-center gap-3">
           <div className="relative shrink-0">
             <div
               className={cn(
-                'flex h-12 w-12 items-center justify-center rounded-2xl',
+                'flex h-11 w-11 items-center justify-center rounded-2xl',
                 iconBgClass
               )}
             >
               {icon}
             </div>
-            {/* Attention Dot on Section Icon */}
+            {/* Crisp static attention dot (no continuous animate-ping GPU wakeup) */}
             {needsAttention && (
               <span
                 className={cn(
-                  'absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-white',
-                  attentionState === 'urgent-me' ? 'bg-[#5E5CE6]' : 'bg-[#FF7A21]'
+                  'absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white',
+                  attentionState === 'urgent-me' ? 'bg-[#5856D6]' : 'bg-[#EA7A38]'
                 )}
-              >
-                <span
-                  className={cn(
-                    'h-full w-full animate-ping rounded-full opacity-75',
-                    attentionState === 'urgent-me' ? 'bg-[#5E5CE6]' : 'bg-[#FF7A21]'
-                  )}
-                />
-              </span>
+              />
             )}
           </div>
 
           <div className="min-w-0">
-            <h2 className="font-display text-xl font-extrabold tracking-tight text-[#111116]">
+            <h2 className="font-display text-lg font-extrabold tracking-tight text-[#171821]">
               {title}
             </h2>
-            <p className="mt-0.5 truncate text-xs font-semibold text-[#646373]">{subtitle}</p>
+            <p className="mt-0.5 truncate text-xs font-semibold text-[#66687A]">{subtitle}</p>
           </div>
         </div>
 
@@ -92,36 +83,37 @@ export function CollapsibleSectionCard({
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold',
               attentionState === 'urgent-me'
-                ? 'bg-[#5E5CE6] text-white shadow-xs'
+                ? 'bg-[#5856D6] text-white shadow-xs'
                 : attentionState === 'attention'
-                  ? 'bg-[#FFF0E5] text-[#C85000]'
-                  : 'bg-[#F5F4FA] text-[#646373]'
+                  ? 'bg-[#FDF1E8] text-[#B84B0F]'
+                  : 'bg-[#F1F0EC] text-[#66687A]'
             )}
           >
             {needsAttention && (
               <span
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
-                  attentionState === 'urgent-me' ? 'bg-white' : 'bg-[#FF7A21]'
+                  attentionState === 'urgent-me' ? 'bg-[#A8E86C]' : 'bg-[#EA7A38]'
                 )}
               />
             )}
             <span>{attentionLabel}</span>
           </span>
 
-          <motion.span
-            animate={{ rotate: open ? 180 : 0 }}
-            transition={SPRINGS.collapse}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F4FA] text-[#111116]"
+          <span
+            className={cn(
+              'flex h-8 w-8 items-center justify-center rounded-full bg-[#F1F0EC] text-[#171821] transition-transform duration-150 ease-out',
+              open && 'rotate-180'
+            )}
           >
             <ChevronDown className="h-4 w-4 stroke-[2.5]" />
-          </motion.span>
+          </span>
         </div>
       </button>
 
       {/* GPU-friendly CSS Grid Collapsible Body */}
       <SmoothCollapse open={open}>
-        <div className="px-5 pb-5 pt-0.5 space-y-3">{children}</div>
+        <div className="px-4 pb-4 sm:px-5 sm:pb-5 pt-0.5 space-y-3">{children}</div>
       </SmoothCollapse>
     </SurfaceCard>
   )

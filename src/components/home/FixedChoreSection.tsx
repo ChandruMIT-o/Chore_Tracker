@@ -68,6 +68,7 @@ const ZONE_META: Record<
     onToggleOpen: () => void
     chores: FixedChore[]
     selectedDateKey: string
+    todayKey: string
     onAddChoreLogs: (
       choreId: string,
       contributors: FlatmateId[],
@@ -88,6 +89,7 @@ const ZONE_META: Record<
     onToggleOpen,
     chores,
     selectedDateKey,
+    todayKey,
     onAddChoreLogs,
     onUpdateChoreRecord,
     onRemoveChoreRecord,
@@ -97,20 +99,25 @@ const ZONE_META: Record<
     const [expandedChoreId, setExpandedChoreId] = useState<string | null>(null)
     const meta = ZONE_META[zone]
 
+    const isDueOnSelected = (c: FixedChore) =>
+      selectedDateKey === todayKey
+        ? Boolean(c.scheduledDate) && c.scheduledDate <= selectedDateKey
+        : c.scheduledDate === selectedDateKey
+
     const todayChores = chores.filter(
       (c) =>
-        c.scheduledDate === selectedDateKey ||
+        isDueOnSelected(c) ||
         (c.completedByDate[selectedDateKey]?.length ?? 0) > 0
     )
     const upcomingChores = chores.filter(
       (c) =>
-        c.scheduledDate !== selectedDateKey &&
+        !isDueOnSelected(c) &&
         (c.completedByDate[selectedDateKey]?.length ?? 0) === 0
     )
 
     const pendingToday = chores.filter(
       (c) =>
-        c.scheduledDate === selectedDateKey &&
+        isDueOnSelected(c) &&
         (c.completedByDate[selectedDateKey]?.length ?? 0) === 0
     )
     const myPendingToday = pendingToday.filter((c) => c.assignedTo === viewerId)

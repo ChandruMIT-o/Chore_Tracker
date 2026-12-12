@@ -1,9 +1,10 @@
 import { motion, type HTMLMotionProps } from 'motion/react'
+import type { HTMLAttributes } from 'react'
 import { SPRINGS } from '../../design-system/tokens'
 import { cn } from '../../lib/cn'
 import { haptics } from '../../lib/haptics'
 
-interface SurfaceCardProps extends HTMLMotionProps<'div'> {
+interface SurfaceCardProps extends HTMLAttributes<HTMLDivElement> {
   interactive?: boolean
   tone?: 'glass' | 'ink' | 'tinted'
   tintClassName?: string
@@ -19,26 +20,36 @@ export function SurfaceCard({
   ...props
 }: SurfaceCardProps) {
   const toneStyles = {
-    glass: 'glass-card border border-white/90 text-[#111116]',
-    ink: 'bg-[#14141B] border border-white/10 text-white shadow-xl shadow-black/15',
-    tinted: cn('border border-white/70 text-[#111116]', tintClassName ?? 'bg-[#E9E7FD]'),
+    glass: 'glass-card border border-[#171821]/[0.06] text-[#171821]',
+    ink: 'bg-[#171821] border border-white/10 text-white shadow-xl shadow-[#171821]/18',
+    tinted: cn('border border-white/80 text-[#171821]', tintClassName ?? 'bg-[#EEEEFC]'),
+  }
+
+  const sharedClass = cn(
+    'rounded-[30px] p-6 relative overflow-hidden',
+    interactive && 'cursor-pointer transform-gpu',
+    toneStyles[tone],
+    className
+  )
+
+  if (!interactive) {
+    return (
+      <div className={sharedClass} onClick={onClick} {...props}>
+        {children}
+      </div>
+    )
   }
 
   return (
     <motion.div
-      whileTap={interactive ? { scale: 0.975 } : undefined}
+      whileTap={{ scale: 0.975 }}
       transition={SPRINGS.snappy}
       onClick={(e) => {
-        if (interactive) haptics.tick()
+        haptics.tick()
         onClick?.(e)
       }}
-      className={cn(
-        'rounded-[32px] p-6 relative overflow-hidden transform-gpu',
-        interactive && 'cursor-pointer',
-        toneStyles[tone],
-        className
-      )}
-      {...props}
+      className={sharedClass}
+      {...(props as HTMLMotionProps<'div'>)}
     >
       {children}
     </motion.div>

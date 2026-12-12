@@ -31,7 +31,11 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
     store.fixedChores.some(
       (c) =>
         c.zone === zone &&
-        ((c.onDemand ? Boolean(c.scheduledDate) : c.scheduledDate === key) ||
+        ((c.onDemand
+          ? Boolean(c.scheduledDate)
+          : key === todayKey
+            ? Boolean(c.scheduledDate) && c.scheduledDate <= key
+            : c.scheduledDate === key) ||
           (c.completedByDate[key]?.length ?? 0) > 0)
     )
   const adhocActiveOn = (key: string) => store.adhocTasks.some((t) => t.dateKey === key)
@@ -137,6 +141,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         }
         chores={hallChores}
         selectedDateKey={selectedDateKey}
+        todayKey={todayKey}
         onAddChoreLogs={(choreId, people, mins) =>
           store.addFixedChoreLogs(selectedDate, choreId, people, mins)
         }
@@ -159,6 +164,7 @@ export function HomeView({ viewerId, store, onOtherDayChange }: HomeViewProps) {
         }
         chores={bathroomChores}
         selectedDateKey={selectedDateKey}
+        todayKey={todayKey}
         onAddChoreLogs={(choreId, people, mins) =>
           store.addFixedChoreLogs(selectedDate, choreId, people, mins)
         }

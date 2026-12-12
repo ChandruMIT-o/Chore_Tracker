@@ -40,38 +40,29 @@ export function AppShell({
     <div
       className={cn(
         'min-h-dvh w-full sm:py-6 flex justify-center transition-colors duration-200',
-        altDayBg ? 'bg-[#ECE1CE]' : 'bg-[#E8E6F2]'
+        altDayBg ? 'bg-[#E9DFCE]' : 'bg-[#EAE8E1]'
       )}
     >
       <div
         className={cn(
-          'relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden transition-colors duration-200',
-          altDayBg ? 'bg-[#FAF2E4]' : 'bg-[#F5F4FA]'
+          'relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(23,24,33,0.2)] sm:border sm:border-white/80 overflow-hidden transition-colors duration-200',
+          altDayBg ? 'bg-[#F6EFE2]' : 'bg-[#F6F5F1]'
         )}
       >
         <AmbientAura tone={aura} />
         {topBanner}
 
-        {/* Main Viewport */}
+        {/* Main Viewport — instant enter-only GPU transition (no mode="wait" exit lag) */}
         <main className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28">
-          <AnimatePresence mode="wait" custom={direction} initial={false}>
-            <motion.div
-              key={activeRoute}
-              custom={direction}
-              variants={{
-                enter: (dir: number) => ({ opacity: 0, x: dir * 18 }),
-                center: { opacity: 1, x: 0 },
-                exit: (dir: number) => ({ opacity: 0, x: dir * -18 }),
-              }}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{ duration: 0.12, ease: [0.2, 0, 0, 1] }}
-              className="space-y-2 will-change-transform"
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
+          <motion.div
+            key={activeRoute}
+            initial={{ opacity: 0.4, x: direction * 10 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.11, ease: [0.2, 0, 0, 1] }}
+            className="space-y-2 will-change-transform"
+          >
+            {children}
+          </motion.div>
         </main>
 
         {/* Floating Approval Drawer */}

@@ -4,22 +4,22 @@ export const SPRINGS = {
   /** Razor-snappy GPU pill & dock glide */
   liquid: {
     type: 'spring',
-    stiffness: 720,
-    damping: 42,
-    mass: 0.5,
+    stiffness: 780,
+    damping: 46,
+    mass: 0.45,
   } satisfies Transition,
 
   /** Instant tactile tap response */
   snappy: {
     type: 'spring',
-    stiffness: 800,
-    damping: 38,
-    mass: 0.42,
+    stiffness: 860,
+    damping: 40,
+    mass: 0.38,
   } satisfies Transition,
 
   /** Crisp collapse / expand transition */
   collapse: {
-    duration: 0.13,
+    duration: 0.12,
     ease: [0.2, 0, 0, 1] as [number, number, number, number],
   } satisfies Transition,
 }
@@ -38,35 +38,35 @@ export const AURA_PALETTES: Record<
   }
 > = {
   iris: {
-    label: 'Electric Iris',
-    orbPrimary: 'rgba(94, 92, 230, 0.30)',
-    orbSecondary: 'rgba(153, 178, 255, 0.35)',
-    accentHex: '#5E5CE6',
-    pillBg: 'bg-[#5E5CE6]',
+    label: 'Soft Indigo',
+    orbPrimary: 'rgba(88, 86, 214, 0.18)',
+    orbSecondary: 'rgba(139, 168, 255, 0.22)',
+    accentHex: '#5856D6',
+    pillBg: 'bg-[#5856D6]',
     pillText: 'text-white',
   },
   orchid: {
-    label: 'Kinetic Orchid',
-    orbPrimary: 'rgba(223, 136, 255, 0.34)',
-    orbSecondary: 'rgba(147, 130, 255, 0.28)',
-    accentHex: '#C855F7',
-    pillBg: 'bg-[#DF88FF]',
-    pillText: 'text-[#111116]',
+    label: 'Plum Rose',
+    orbPrimary: 'rgba(168, 85, 247, 0.18)',
+    orbSecondary: 'rgba(244, 168, 212, 0.22)',
+    accentHex: '#A855F7',
+    pillBg: 'bg-[#A855F7]',
+    pillText: 'text-white',
   },
   apricot: {
-    label: 'Solar Apricot',
-    orbPrimary: 'rgba(255, 138, 61, 0.32)',
-    orbSecondary: 'rgba(255, 200, 118, 0.34)',
-    accentHex: '#FF7A21',
-    pillBg: 'bg-[#FF8A3D]',
+    label: 'Warm Terracotta',
+    orbPrimary: 'rgba(234, 122, 56, 0.18)',
+    orbSecondary: 'rgba(251, 200, 132, 0.24)',
+    accentHex: '#EA7A38',
+    pillBg: 'bg-[#EA7A38]',
     pillText: 'text-white',
   },
   mint: {
-    label: 'Cyber Lime',
-    orbPrimary: 'rgba(164, 236, 66, 0.32)',
-    orbSecondary: 'rgba(94, 230, 185, 0.26)',
-    accentHex: '#84CC16',
-    pillBg: 'bg-[#B8F34E]',
-    pillText: 'text-[#111116]',
+    label: 'Fresh Sage',
+    orbPrimary: 'rgba(132, 204, 22, 0.18)',
+    orbSecondary: 'rgba(94, 230, 185, 0.18)',
+    accentHex: '#65A30D',
+    pillBg: 'bg-[#A8E86C]',
+    pillText: 'text-[#171821]',
   },
 }

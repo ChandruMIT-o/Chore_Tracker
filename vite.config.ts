@@ -8,6 +8,42 @@ export default defineConfig({
     host: true,
     port: 5173,
   },
+  build: {
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'firebase-firestore',
+              test: /node_modules[\\/]@?firebase[\\/]firestore/,
+              priority: 30,
+            },
+            {
+              name: 'firebase-core',
+              test: /node_modules[\\/]@?firebase[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'motion',
+              test: /node_modules[\\/](motion|framer-motion)/,
+              priority: 15,
+            },
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 15,
+            },
+            {
+              name: 'icons',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

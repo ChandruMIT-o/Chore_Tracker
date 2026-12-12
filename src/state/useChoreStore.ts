@@ -325,6 +325,7 @@ export function useChoreStore() {
       const ref = doc(db, FLAT_DOC_COLLECTION, FLAT_DOC_ID)
       unsubscribeDoc = onSnapshot(
         ref,
+        { includeMetadataChanges: true },
         (snap) => {
           if (cancelled) return
 
@@ -370,13 +371,15 @@ export function useChoreStore() {
           )
           remoteHydratedRef.current = true
           if (remote) {
+            const rolled = rollOverMissedTasks(remote, toDateKey(today))
             if (!snap.metadata.fromCache) {
-              const rolled = rollOverMissedTasks(remote, toDateKey(today))
+              // Persist rolled-over dates to Firestore once we have a live server snapshot
               isRemoteUpdateRef.current = !rolled.changed
               setData(rolled.next)
             } else {
+              // Apply rollover locally for instant UI without writing from cache
               isRemoteUpdateRef.current = true
-              setData(remote)
+              setData(rolled.next)
             }
           }
         },

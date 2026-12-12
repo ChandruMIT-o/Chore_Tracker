@@ -1,10 +1,6 @@
-import { useMemo, useState } from 'react'
-import { AuthScreen } from './components/auth/AuthScreen'
-import { BalanceView } from './components/balance/BalanceView'
-import { CrewView } from './components/crew/CrewView'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { ApprovalDrawer } from './components/home/ApprovalDrawer'
 import { HomeView } from './components/home/HomeView'
-import { SettingsView } from './components/settings/SettingsView'
 import { AppShell } from './components/shell/AppShell'
 import { NotificationBanner } from './components/shell/NotificationBanner'
 import {
@@ -17,6 +13,23 @@ import { usePushNotifications } from './hooks/usePushNotifications'
 import { useTaskReminders } from './hooks/useTaskReminders'
 import { useChoreStore } from './state/useChoreStore'
 import type { FlatmateId } from './types/chores'
+
+const AuthScreen = lazy(() =>
+  import('./components/auth/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+)
+const BalanceView = lazy(() =>
+  import('./components/balance/BalanceView').then((m) => ({
+    default: m.BalanceView,
+  }))
+)
+const CrewView = lazy(() =>
+  import('./components/crew/CrewView').then((m) => ({ default: m.CrewView }))
+)
+const SettingsView = lazy(() =>
+  import('./components/settings/SettingsView').then((m) => ({
+    default: m.SettingsView,
+  }))
+)
 
 const ROUTE_INDEX: Record<ShellRoute, number> = {
   home: 0,
@@ -149,19 +162,25 @@ function AuthenticatedApp({
       )}
 
       {route === 'balance' && (
-        <BalanceView
-          viewerId={viewerId}
-          store={store}
-          onOpenSettings={() => handleRouteChange('settings')}
-        />
+        <Suspense fallback={null}>
+          <BalanceView
+            viewerId={viewerId}
+            store={store}
+            onOpenSettings={() => handleRouteChange('settings')}
+          />
+        </Suspense>
       )}
 
       {route === 'crew' && (
-        <CrewView viewerId={viewerId} store={store} push={push} />
+        <Suspense fallback={null}>
+          <CrewView viewerId={viewerId} store={store} push={push} />
+        </Suspense>
       )}
 
       {route === 'settings' && (
-        <SettingsView viewerId={viewerId} store={store} />
+        <Suspense fallback={null}>
+          <SettingsView viewerId={viewerId} store={store} />
+        </Suspense>
       )}
     </AppShell>
   )
@@ -173,8 +192,8 @@ export function App() {
 
   if (!store.authReady) {
     return (
-      <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex items-center justify-center">
-        <div className="inline-flex items-center gap-2.5 rounded-full bg-[#14141B] px-5 py-2.5 text-xs font-extrabold text-white shadow-lg">
+      <div className="min-h-dvh w-full bg-[#EAE8E1] sm:py-6 flex items-center justify-center">
+        <div className="inline-flex items-center gap-2.5 rounded-full bg-[#171821] px-5 py-2.5 text-xs font-extrabold text-white shadow-lg">
           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
             <img src="/logo.svg" alt="" className="h-3.5 w-3.5 object-contain" />
           </span>
@@ -185,7 +204,11 @@ export function App() {
   }
 
   if (!activeViewerId) {
-    return <AuthScreen />
+    return (
+      <Suspense fallback={null}>
+        <AuthScreen />
+      </Suspense>
+    )
   }
 
   return <AuthenticatedApp viewerId={activeViewerId} store={store} />

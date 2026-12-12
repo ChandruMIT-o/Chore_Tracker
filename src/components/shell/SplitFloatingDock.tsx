@@ -45,8 +45,8 @@ export function SplitFloatingDock({
       className={cn(
         'pointer-events-none fixed sm:absolute inset-x-0 bottom-0 z-40 mx-auto max-w-md px-3.5 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-4 bg-linear-to-t to-transparent transition-colors duration-200',
         altDayBg
-          ? 'from-[#FAF2E4] via-[#FAF2E4]/85'
-          : 'from-[#F5F4FA] via-[#F5F4FA]/85'
+          ? 'from-[#F6EFE2] via-[#F6EFE2]/85'
+          : 'from-[#F6F5F1] via-[#F6F5F1]/85'
       )}
     >
       <div className="pointer-events-auto flex items-center gap-2">

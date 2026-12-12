@@ -156,8 +156,8 @@ export function AuthScreen() {
   const selectedStatus = selected ? accounts?.[selected] : null
 
   return (
-    <div className="min-h-dvh w-full bg-[#E8E6F2] sm:py-6 flex justify-center">
-      <div className="relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col justify-between bg-[#F5F4FA] sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(17,17,22,0.25)] sm:border sm:border-white/80 overflow-hidden px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-dvh w-full bg-[#EAE8E1] sm:py-6 flex justify-center">
+      <div className="relative flex min-h-dvh sm:min-h-[820px] w-full max-w-md flex-col justify-between bg-[#F6F5F1] sm:rounded-[44px] sm:shadow-[0_32px_80px_-20px_rgba(23,24,33,0.2)] sm:border sm:border-white/80 overflow-hidden px-5 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
         <AmbientAura tone={selectedMate ? selectedMate.auraTone : 'iris'} />
 
         <div className="relative z-10 flex-1 flex flex-col">
